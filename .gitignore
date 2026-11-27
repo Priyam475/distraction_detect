@@ -1,0 +1,7 @@
+server/.venv/
+server/venv311/
+client/node_modules/
+client/dist/
+__pycache__/
+*.pyc
+.env
