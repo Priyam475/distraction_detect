@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { startAlertSiren, stopAlertSiren } from "../utils/alertSound";
 import type { DetectionState, HistoryPoint } from "../types";
 
 const WS_URL = "ws://127.0.0.1:8765/ws";
@@ -19,27 +20,7 @@ export function useFocusSocket() {
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<DetectionState>(defaultState);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
-  const beepRef = useRef<OscillatorNode | null>(null);
-  const ctxRef = useRef<AudioContext | null>(null);
   const alertWasActive = useRef(false);
-
-  const playBeep = useCallback(() => {
-    try {
-      if (!ctxRef.current) ctxRef.current = new AudioContext();
-      const ctx = ctxRef.current;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = 880;
-      gain.gain.value = 0.15;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-    } catch {
-      /* ignore audio errors */
-    }
-  }, []);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -80,14 +61,15 @@ export function useFocusSocket() {
 
   useEffect(() => {
     if (state.alert_active && !alertWasActive.current) {
-      playBeep();
+      startAlertSiren();
       window.focusGuard?.showAlertOverlay();
     }
     if (!state.alert_active && alertWasActive.current) {
+      stopAlertSiren();
       window.focusGuard?.hideAlertOverlay();
     }
     alertWasActive.current = state.alert_active;
-  }, [state.alert_active, playBeep]);
+  }, [state.alert_active]);
 
   return { connected, state, history };
 }

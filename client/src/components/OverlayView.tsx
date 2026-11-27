@@ -1,6 +1,9 @@
+import { useAlertSiren } from "../hooks/useAlertSiren";
 import "./OverlayView.css";
 
 export function OverlayView() {
+  useAlertSiren(false, true);
+
   return (
     <div className="overlay-root" aria-live="assertive">
       <div className="overlay-vignette" />

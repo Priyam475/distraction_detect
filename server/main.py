@@ -7,10 +7,13 @@ import json
 import threading
 import time
 from collections import deque
-from typing import Any, Deque, Set
+from typing import Any, Deque, Optional, Set
 
+import cv2
+import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from config import settings
 from detector import CameraStream, DetectionSnapshot, DistractionDetector
@@ -30,6 +33,7 @@ _lock = threading.Lock()
 _detector = DistractionDetector()
 _camera: CameraStream | None = None
 _running = False
+_last_frame: Optional[np.ndarray] = None
 _latest: dict[str, Any] = {
     "kind": "none",
     "alert_active": False,
@@ -51,8 +55,27 @@ def _snapshot_to_dict(s: DetectionSnapshot) -> dict[str, Any]:
     }
 
 
+def _mirror_stream():
+    while _running:
+        with _lock:
+            frame = None if _last_frame is None else _last_frame.copy()
+        if frame is None:
+            time.sleep(0.05)
+            continue
+        ok, jpeg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+        if not ok:
+            continue
+        chunk = jpeg.tobytes()
+        yield (
+            b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+            + chunk
+            + b"\r\n"
+        )
+        time.sleep(0.06)
+
+
 def _detection_loop() -> None:
-    global _camera, _running, _latest
+    global _camera, _running, _latest, _last_frame
     _camera = CameraStream(settings.camera_index)
     if not _camera.opened:
         _latest = {
@@ -71,6 +94,7 @@ def _detection_loop() -> None:
         snap = _detector.process_frame(frame)
         payload = _snapshot_to_dict(snap)
         with _lock:
+            _last_frame = frame
             _latest = payload
             _history.append(
                 {
@@ -125,6 +149,14 @@ def get_history() -> list[dict[str, Any]]:
 def get_latest() -> dict[str, Any]:
     with _lock:
         return dict(_latest)
+
+
+@app.get("/api/mirror")
+def mirror_feed() -> StreamingResponse:
+    return StreamingResponse(
+        _mirror_stream(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+    )
 
 
 @app.websocket("/ws")

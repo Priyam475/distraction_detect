@@ -71,11 +71,71 @@ body {
 
 @media (min-width: 800px) {
   .grid {
-    grid-template-columns: 1fr 1.4fr;
+    grid-template-columns: 1fr 1fr 1.2fr;
   }
   .info-card {
     grid-column: 1 / -1;
   }
+  .mirror-card {
+    grid-row: span 2;
+  }
+}
+
+.mirror-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  max-width: 360px;
+}
+
+.mirror-card.mirror-compact {
+  max-width: none;
+  border: none;
+  padding: 0;
+}
+
+.mirror-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.65rem;
+}
+
+.mirror-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.mirror-badge {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: rgba(94, 234, 212, 0.1);
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+}
+
+.mirror-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  aspect-ratio: 4 / 3;
+  background: #000;
+}
+
+.mirror-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mirror-caption {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 .status-card,

@@ -1,0 +1,24 @@
+.mirror-window-root {
+  width: 100vw;
+  height: 100vh;
+  background: #0c0f14;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.mirror-window-root .mirror-card {
+  height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mirror-window-root .mirror-frame {
+  flex: 1;
+  min-height: 0;
+}
+
+.mirror-window-root .mirror-img {
+  object-fit: cover;
+  height: 100%;
+}

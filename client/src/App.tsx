@@ -1,4 +1,5 @@
 import { AlertBanner } from "./components/AlertBanner";
+import { CameraMirror } from "./components/CameraMirror";
 import { FocusChart } from "./components/FocusChart";
 import { OverlayView } from "./components/OverlayView";
 import { StatusCard } from "./components/StatusCard";
@@ -28,6 +29,7 @@ export default function App() {
 
       <main className="grid">
         <StatusCard state={state} connected={connected} />
+        <CameraMirror />
         <FocusChart history={history} />
         <section className="info-card">
           <h3>How it works</h3>
@@ -46,8 +48,9 @@ export default function App() {
             </li>
           </ul>
           <p className="run-hint">
-            Keep this window open (or run Electron). The red <em>FOCUS</em>{" "}
-            overlay appears on top of all apps when an alert fires.
+            Run Electron for the quarter-screen floating mirror and{" "}
+            <em>FOCUS</em> overlay on top of all apps, plus repeating alert
+            beeps until you refocus.
           </p>
         </section>
       </main>
