@@ -61,6 +61,7 @@ export class DistractionDetector {
   private emaYaw: number | null = null;
   private emaPitch: number | null = null;
   private lastPhone = false;
+  private phoneVotes = 0;
 
   resetTimers(): void {
     this.gazeAwaySince = null;
@@ -126,7 +127,10 @@ export class DistractionDetector {
     this.emaYaw = yaw;
     this.emaPitch = pitch;
 
-    const phoneActive = phoneUsePose(hands, face, frameW, frameH);
+    const phoneRaw = phoneUsePose(hands, face, frameW, frameH);
+    if (phoneRaw) this.phoneVotes = Math.min(4, this.phoneVotes + 1);
+    else this.phoneVotes = Math.max(0, this.phoneVotes - 2);
+    const phoneActive = this.phoneVotes >= 2;
     const reading = readingPosture(
       yaw,
       pitch,

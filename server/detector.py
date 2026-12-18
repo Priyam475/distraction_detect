@@ -108,13 +108,26 @@ def _phone_use_pose(
         return False
 
     for hand in hand_landmarks_list:
-        points = [hand[0], hand[8], hand[5], hand[12]]
+        points = [hand[0], hand[8], hand[5], hand[12], hand[4]]
         if any(near_ear(p) for p in points):
+            return True
+        thumb, index = hand[4], hand[8]
+        pinch = np.linalg.norm(
+            [_px(thumb, frame_w) - _px(index, frame_w), _py(thumb, frame_h) - _py(index, frame_h)]
+        ) < 0.08 * frame_w
+        pinch_y = (_py(thumb, frame_h) + _py(index, frame_h)) / 2
+        pinch_x = (_px(thumb, frame_w) + _px(index, frame_w)) / 2
+        pinch_front = (
+            pinch_y > eye_y - 0.05 * frame_h
+            and pinch_y < chin_y + 0.14 * frame_h
+            and abs(pinch_x - face_cx) < 0.34 * frame_w
+        )
+        if pinch and pinch_front:
             return True
         for pt in points:
             x, y = _px(pt, frame_w), _py(pt, frame_h)
-            in_front = y > eye_y - 0.06 * frame_h and y < chin_y + 0.1 * frame_h
-            centered = abs(x - face_cx) < 0.3 * frame_w
+            in_front = y > eye_y - 0.08 * frame_h and y < chin_y + 0.14 * frame_h
+            centered = abs(x - face_cx) < 0.34 * frame_w
             if in_front and centered:
                 return True
     return False
@@ -181,6 +194,7 @@ class DistractionDetector:
         self._ema_yaw: Optional[float] = None
         self._ema_pitch: Optional[float] = None
         self._last_phone: bool = False
+        self._phone_votes: int = 0
         self._frame_ms: int = 0
 
     def reset_timers(self) -> None:
@@ -194,6 +208,7 @@ class DistractionDetector:
         self._ema_yaw = None
         self._ema_pitch = None
         self._last_phone = False
+        self._phone_votes = 0
 
     def close(self) -> None:
         self._face.close()
@@ -338,7 +353,12 @@ class DistractionDetector:
         self._ema_yaw = yaw
         self._ema_pitch = pitch
 
-        phone_active = _phone_use_pose(hands, face_lms, w, h)
+        phone_raw = _phone_use_pose(hands, face_lms, w, h)
+        if phone_raw:
+            self._phone_votes = min(4, self._phone_votes + 1)
+        else:
+            self._phone_votes = max(0, self._phone_votes - 2)
+        phone_active = self._phone_votes >= 2
         reading = _reading_posture(yaw, pitch, phone_active, hands, face_lms, w, h)
 
         if self._last_phone and not phone_active:

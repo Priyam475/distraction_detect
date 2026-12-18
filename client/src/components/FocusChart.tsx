@@ -11,6 +11,7 @@ import type { HistoryPoint } from "../types";
 
 interface Props {
   history: HistoryPoint[];
+  fill?: boolean;
 }
 
 function formatTime(t: number) {
@@ -18,7 +19,7 @@ function formatTime(t: number) {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-export function FocusChart({ history }: Props) {
+export function FocusChart({ history, fill }: Props) {
   const data = history.slice(-120).map((p) => ({
     ...p,
     label: formatTime(p.t),
@@ -26,12 +27,12 @@ export function FocusChart({ history }: Props) {
   }));
 
   return (
-    <div className="chart-card">
+    <div className={`chart-card ${fill ? "chart-fill" : ""}`}>
       <div className="chart-head">
         <h3>Focus timeline</h3>
         <span className="chart-hint">Green = focused · dips = alerts</span>
       </div>
-      <ResponsiveContainer width="100%" height={220}>
+      <ResponsiveContainer width="100%" height={fill ? "100%" : 220}>
         <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="focusGrad" x1="0" y1="0" x2="0" y2="1">

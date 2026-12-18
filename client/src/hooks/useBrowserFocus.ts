@@ -34,13 +34,14 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
   const alertWasActive = useRef(false);
   const detectorRef = useRef<DistractionDetector | null>(null);
   const rafRef = useRef<number>(0);
+  const bgIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const visHandlerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     let stream: MediaStream | null = null;
     let face: FaceLandmarker | null = null;
     let hands: HandLandmarker | null = null;
-
     const run = async () => {
       detectorRef.current = new DistractionDetector();
 
@@ -122,19 +123,15 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
       if (!cancelled) setConnected(true);
 
       let lastTs = -1;
+      let frameCounter = 0;
 
-      const tick = () => {
-        if (cancelled || !video.videoWidth) {
-          rafRef.current = requestAnimationFrame(tick);
-          return;
-        }
+      const processOnce = () => {
+        if (cancelled || !video.videoWidth) return;
 
         const nowMs = performance.now();
-        if (nowMs - lastTs < 28) {
-          rafRef.current = requestAnimationFrame(tick);
-          return;
-        }
+        if (nowMs - lastTs < 24) return;
         lastTs = nowMs;
+        frameCounter += 1;
 
         const faceRes = face!.detectForVideo(video, nowMs);
         const handRes = hands!.detectForVideo(video, nowMs);
@@ -158,11 +155,42 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
           publishFocusState(snap, trimmed);
           return trimmed;
         });
-
-        rafRef.current = requestAnimationFrame(tick);
       };
 
-      rafRef.current = requestAnimationFrame(tick);
+      const loopRaf = () => {
+        processOnce();
+        if (!cancelled && !document.hidden) {
+          rafRef.current = requestAnimationFrame(loopRaf);
+        }
+      };
+
+      const startBg = () => {
+        if (bgIntervalRef.current) return;
+        bgIntervalRef.current = setInterval(processOnce, 140);
+      };
+
+      const stopBg = () => {
+        if (bgIntervalRef.current) {
+          clearInterval(bgIntervalRef.current);
+          bgIntervalRef.current = null;
+        }
+      };
+
+      visHandlerRef.current = () => {
+        if (document.hidden) {
+          cancelAnimationFrame(rafRef.current);
+          startBg();
+        } else {
+          stopBg();
+          rafRef.current = requestAnimationFrame(loopRaf);
+        }
+      };
+
+      document.addEventListener("visibilitychange", visHandlerRef.current);
+      if (document.hidden) startBg();
+      else rafRef.current = requestAnimationFrame(loopRaf);
+
+      void frameCounter;
     };
 
     void run();
@@ -170,6 +198,10 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafRef.current);
+      if (bgIntervalRef.current) clearInterval(bgIntervalRef.current);
+      if (visHandlerRef.current) {
+        document.removeEventListener("visibilitychange", visHandlerRef.current);
+      }
       stream?.getTracks().forEach((t) => t.stop());
       face?.close();
       hands?.close();

@@ -24,12 +24,13 @@ interface Props {
   state: DetectionState;
   connected: boolean;
   runtimeMode?: string;
+  compact?: boolean;
 }
 
-export function StatusCard({ state, connected, runtimeMode }: Props) {
+export function StatusCard({ state, connected, runtimeMode, compact }: Props) {
   const cls = kindClass[state.kind] ?? "status-muted";
   return (
-    <div className={`status-card ${cls}`}>
+    <div className={`status-card ${cls} ${compact ? "status-compact" : ""}`}>
       <div className="status-header">
         <span className={`live-dot ${connected ? "on" : ""}`} />
         <span className="status-label">

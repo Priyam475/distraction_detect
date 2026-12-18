@@ -28,15 +28,27 @@ export function phoneUsePose(
   };
 
   for (const hand of hands) {
-    const points = [hand[0], hand[8], hand[5], hand[12]];
+    const points = [hand[0], hand[8], hand[5], hand[12], hand[4]];
     if (points.some(nearEar)) return true;
+
+    const thumb = hand[4];
+    const index = hand[8];
+    const pinch =
+      Math.hypot(px(thumb) - px(index), py(thumb) - py(index)) < 0.08 * frameW;
+    const pinchY = (py(thumb) + py(index)) / 2;
+    const pinchX = (px(thumb) + px(index)) / 2;
+    const pinchFront =
+      pinchY > eyeY - 0.05 * frameH &&
+      pinchY < chinY + 0.14 * frameH &&
+      Math.abs(pinchX - faceCx) < 0.34 * frameW;
+    if (pinch && pinchFront) return true;
 
     for (const pt of points) {
       const x = px(pt);
       const y = py(pt);
       const inFrontBand =
-        y > eyeY - 0.06 * frameH && y < chinY + 0.1 * frameH;
-      const centered = Math.abs(x - faceCx) < 0.3 * frameW;
+        y > eyeY - 0.08 * frameH && y < chinY + 0.14 * frameH;
+      const centered = Math.abs(x - faceCx) < 0.34 * frameW;
       if (inFrontBand && centered) return true;
     }
   }
