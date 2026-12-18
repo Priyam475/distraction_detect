@@ -132,10 +132,14 @@ def health() -> dict[str, str]:
 @app.get("/api/settings")
 def get_settings() -> dict[str, Any]:
     return {
+        "phone_confirm_sec": settings.phone_confirm_sec,
         "grace_period_sec": settings.grace_period_sec,
+        "post_phone_cooldown_sec": settings.post_phone_cooldown_sec,
         "gaze_away_sec": settings.gaze_away_sec,
         "eyes_closed_sec": settings.eyes_closed_sec,
         "ear_threshold": settings.ear_threshold,
+        "reading_pitch_min": settings.reading_pitch_min,
+        "reading_pitch_max": settings.reading_pitch_max,
     }
 
 

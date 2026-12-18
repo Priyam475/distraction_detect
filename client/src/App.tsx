@@ -1,15 +1,18 @@
 import { AlertBanner } from "./components/AlertBanner";
 import { CameraMirror } from "./components/CameraMirror";
 import { FocusChart } from "./components/FocusChart";
+import { FocusDashboard } from "./components/FocusDashboard";
 import { OverlayView } from "./components/OverlayView";
 import { StatusCard } from "./components/StatusCard";
 import { useFocus } from "./context/FocusContext";
+import { useFocusStats } from "./hooks/useFocusStats";
 
 export default function App() {
   const { connected, state, history, runtimeMode } = useFocus();
+  const { stats, timelineAlerts } = useFocusStats(state, history);
 
   return (
-    <div className="app">
+    <div className="app app-wide">
       {!window.focusGuard && state.alert_active && (
         <div className="inpage-overlay-wrap">
           <OverlayView />
@@ -21,38 +24,25 @@ export default function App() {
           <BrandMark />
         </div>
         <p className="tagline">
-          Background distraction guard · 20s grace after phone pickup
+          Smart phone vs reading detection · FOCUS ~6s on device · no false beeps
+          after set-down
         </p>
       </header>
 
       <AlertBanner state={state} />
 
-      <main className="grid">
+      <FocusDashboard
+        stats={stats}
+        state={state}
+        timelineAlerts={timelineAlerts}
+        connected={connected}
+        runtimeMode={runtimeMode}
+      />
+
+      <main className="grid grid-home">
         <StatusCard state={state} connected={connected} runtimeMode={runtimeMode} />
         <CameraMirror />
         <FocusChart history={history} />
-        <section className="info-card">
-          <h3>How it works</h3>
-          <ul>
-            <li>
-              <strong>Phone / hands near face</strong> — countdown starts; alert
-              only after grace period if you stay distracted.
-            </li>
-            <li>
-              <strong>Gaze away</strong> — sustained look off-screen triggers
-              alert.
-            </li>
-            <li>
-              <strong>Eyes closed</strong> — drowsiness detection via eye aspect
-              ratio.
-            </li>
-          </ul>
-          <p className="run-hint">
-            {runtimeMode === "browser"
-              ? "Detection runs in your browser — allow camera access when prompted. Deployed builds use browser mode (Vercel-ready)."
-              : "Run Electron for the quarter-screen floating mirror and FOCUS overlay on top of all apps, plus repeating alert beeps until you refocus."}
-          </p>
-        </section>
       </main>
     </div>
   );

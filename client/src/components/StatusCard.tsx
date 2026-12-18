@@ -7,6 +7,7 @@ const kindLabels: Record<string, string> = {
   sleeping: "Drowsy",
   gaze_away: "Gaze away",
   no_face: "No face",
+  reading: "Reading",
 };
 
 const kindClass: Record<string, string> = {
@@ -16,6 +17,7 @@ const kindClass: Record<string, string> = {
   sleeping: "status-alert",
   gaze_away: "status-alert",
   no_face: "status-muted",
+  reading: "status-ok",
 };
 
 interface Props {

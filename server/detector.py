@@ -29,6 +29,7 @@ class DistractionKind(str, Enum):
     SLEEPING = "sleeping"
     GAZE_AWAY = "gaze_away"
     NO_FACE = "no_face"
+    READING = "reading"
 
 
 @dataclass
@@ -74,7 +75,15 @@ def _head_pose_ypr(landmarks: Sequence, frame_w: int, frame_h: int) -> Tuple[flo
     return yaw, pitch
 
 
-def _hand_near_face(
+def _px(lm: object, frame_w: int) -> float:
+    return float(lm.x * frame_w)  # type: ignore[attr-defined]
+
+
+def _py(lm: object, frame_h: int) -> float:
+    return float(lm.y * frame_h)  # type: ignore[attr-defined]
+
+
+def _phone_use_pose(
     hand_landmarks_list: Optional[List],
     face_landmarks: Optional[Sequence],
     frame_w: int,
@@ -82,19 +91,55 @@ def _hand_near_face(
 ) -> bool:
     if not face_landmarks or not hand_landmarks_list:
         return False
-    cheek_l = np.array([face_landmarks[234].x * frame_w, face_landmarks[234].y * frame_h])
-    cheek_r = np.array([face_landmarks[454].x * frame_w, face_landmarks[454].y * frame_h])
-    mouth = np.array([face_landmarks[13].x * frame_w, face_landmarks[13].y * frame_h])
-    limit = 0.22 * frame_w
+
+    cheek_l = face_landmarks[234]
+    cheek_r = face_landmarks[454]
+    face_cx = (_px(cheek_l, frame_w) + _px(cheek_r, frame_w)) / 2
+    eye_y = (_py(face_landmarks[33], frame_h) + _py(face_landmarks[263], frame_h)) / 2
+    chin_y = _py(face_landmarks[152], frame_h)
+    ear_limit = 0.21 * frame_w
+
+    def near_ear(pt: object) -> bool:
+        for anchor in (cheek_l, cheek_r, face_landmarks[127], face_landmarks[356]):
+            if np.linalg.norm(
+                [_px(pt, frame_w) - _px(anchor, frame_w), _py(pt, frame_h) - _py(anchor, frame_h)]
+            ) < ear_limit:
+                return True
+        return False
 
     for hand in hand_landmarks_list:
-        for idx in (0, 8, 12):
-            pt = hand[idx]
-            p = np.array([pt.x * frame_w, pt.y * frame_h])
-            for anchor in (cheek_l, cheek_r, mouth):
-                if np.linalg.norm(p - anchor) < limit:
-                    return True
+        points = [hand[0], hand[8], hand[5], hand[12]]
+        if any(near_ear(p) for p in points):
+            return True
+        for pt in points:
+            x, y = _px(pt, frame_w), _py(pt, frame_h)
+            in_front = y > eye_y - 0.06 * frame_h and y < chin_y + 0.1 * frame_h
+            centered = abs(x - face_cx) < 0.3 * frame_w
+            if in_front and centered:
+                return True
     return False
+
+
+def _reading_posture(
+    yaw: float,
+    pitch: float,
+    phone_active: bool,
+    hand_landmarks_list: Optional[List],
+    face_landmarks: Sequence,
+    frame_w: int,
+    frame_h: int,
+) -> bool:
+    if phone_active:
+        return False
+    if pitch < settings.reading_pitch_min or pitch > settings.reading_pitch_max:
+        return False
+    if abs(yaw) > settings.reading_yaw_max:
+        return False
+    if hand_landmarks_list and _phone_use_pose(
+        hand_landmarks_list, face_landmarks, frame_w, frame_h
+    ):
+        return False
+    return True
 
 
 class DistractionDetector:
@@ -127,26 +172,28 @@ class DistractionDetector:
 
         self._gaze_away_since: Optional[float] = None
         self._eyes_closed_since: Optional[float] = None
-        self._hand_near_since: Optional[float] = None
+        self._phone_since: Optional[float] = None
         self._grace_started_at: Optional[float] = None
         self._no_face_since: Optional[float] = None
+        self._phone_cooldown_until: Optional[float] = None
 
         self._ema_ear: Optional[float] = None
         self._ema_yaw: Optional[float] = None
         self._ema_pitch: Optional[float] = None
-        self._last_hand_near: bool = False
+        self._last_phone: bool = False
         self._frame_ms: int = 0
 
     def reset_timers(self) -> None:
         self._gaze_away_since = None
         self._eyes_closed_since = None
-        self._hand_near_since = None
+        self._phone_since = None
         self._grace_started_at = None
         self._no_face_since = None
+        self._phone_cooldown_until = None
         self._ema_ear = None
         self._ema_yaw = None
         self._ema_pitch = None
-        self._last_hand_near = False
+        self._last_phone = False
 
     def close(self) -> None:
         self._face.close()
@@ -164,16 +211,45 @@ class DistractionDetector:
         ear: Optional[float],
         yaw: Optional[float],
         pitch: Optional[float],
+        reading: bool = False,
         message_suffix: str = "",
     ) -> DetectionSnapshot:
+        in_cooldown = (
+            self._phone_cooldown_until is not None and now < self._phone_cooldown_until
+        )
+
         sleep_dur = (now - self._eyes_closed_since) if self._eyes_closed_since else 0
         gaze_dur = (now - self._gaze_away_since) if self._gaze_away_since else 0
-        hand_dur = (now - self._hand_near_since) if self._hand_near_since else 0
+        phone_dur = (now - self._phone_since) if self._phone_since else 0
 
         kind = DistractionKind.NONE
         alert = False
         grace_remaining: Optional[float] = None
         message = f"Focused{message_suffix}"
+
+        if reading and not in_cooldown and sleep_dur < settings.eyes_closed_sec:
+            return DetectionSnapshot(
+                kind=DistractionKind.READING,
+                alert_active=False,
+                grace_remaining_sec=None,
+                ear=ear,
+                yaw=yaw,
+                pitch=pitch,
+                message="Reading — alerts paused for book / notes",
+                timestamp=now,
+            )
+
+        if in_cooldown:
+            return DetectionSnapshot(
+                kind=DistractionKind.NONE,
+                alert_active=False,
+                grace_remaining_sec=None,
+                ear=ear,
+                yaw=yaw,
+                pitch=pitch,
+                message="Phone set down — settling (no false alarm)",
+                timestamp=now,
+            )
 
         if sleep_dur >= settings.eyes_closed_sec:
             kind = DistractionKind.SLEEPING
@@ -185,7 +261,7 @@ class DistractionDetector:
             alert = True
             message = "Looking away — return focus to screen"
             self._grace_started_at = None
-        elif hand_dur >= settings.hand_near_face_sec:
+        elif phone_dur >= settings.phone_confirm_sec:
             if self._grace_started_at is None:
                 self._grace_started_at = now
             elapsed_grace = now - self._grace_started_at
@@ -194,10 +270,10 @@ class DistractionDetector:
             if elapsed_grace >= settings.grace_period_sec:
                 kind = DistractionKind.PHONE
                 alert = True
-                message = "Phone / hand distraction — put device down"
+                message = "Phone use — put device down and refocus"
             else:
                 kind = DistractionKind.PHONE_GRACE
-                message = f"Phone detected — alert in {remaining:.0f}s if still distracted"
+                message = f"Phone detected — FOCUS in {remaining:.0f}s if still on device"
 
         return DetectionSnapshot(
             kind=kind,
@@ -262,13 +338,21 @@ class DistractionDetector:
         self._ema_yaw = yaw
         self._ema_pitch = pitch
 
-        hand_near = _hand_near_face(hands, face_lms, w, h)
-        self._last_hand_near = hand_near
+        phone_active = _phone_use_pose(hands, face_lms, w, h)
+        reading = _reading_posture(yaw, pitch, phone_active, hands, face_lms, w, h)
+
+        if self._last_phone and not phone_active:
+            self._phone_cooldown_until = now + settings.post_phone_cooldown_sec
+            self._phone_since = None
+            self._grace_started_at = None
+            self._gaze_away_since = None
+        self._last_phone = phone_active
 
         eyes_closed = ear < settings.ear_threshold
         gaze_away = (
-            abs(yaw) > settings.gaze_yaw_threshold
-            or abs(pitch) > settings.gaze_pitch_threshold
+            not reading
+            and not phone_active
+            and abs(yaw) > settings.gaze_yaw_threshold
         )
 
         if eyes_closed:
@@ -276,18 +360,19 @@ class DistractionDetector:
         else:
             self._eyes_closed_since = None
 
-        if gaze_away and not hand_near:
+        if gaze_away:
             self._gaze_away_since = self._gaze_away_since or now
         else:
             self._gaze_away_since = None
 
-        if hand_near:
-            self._hand_near_since = self._hand_near_since or now
-        else:
-            self._hand_near_since = None
+        if phone_active:
+            self._phone_since = self._phone_since or now
+            self._phone_cooldown_until = None
+        elif self._phone_cooldown_until is None or now >= self._phone_cooldown_until:
+            self._phone_since = None
             self._grace_started_at = None
 
-        return self._evaluate(now, ear, yaw, pitch)
+        return self._evaluate(now, ear, yaw, pitch, reading=reading)
 
 
 class CameraStream:

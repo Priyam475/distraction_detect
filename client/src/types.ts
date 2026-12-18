@@ -4,7 +4,8 @@ export type DistractionKind =
   | "phone"
   | "sleeping"
   | "gaze_away"
-  | "no_face";
+  | "no_face"
+  | "reading";
 
 export interface DetectionState {
   kind: DistractionKind;

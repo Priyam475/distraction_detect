@@ -1,14 +1,20 @@
 /** Detection tunables — kept in sync with server/config.py defaults. */
 export const focusSettings = {
-  grace_period_sec: 20,
-  gaze_away_sec: 3,
+  /** Seconds of sustained phone pose before grace countdown starts. */
+  phone_confirm_sec: 0.45,
+  /** Grace after phone confirmed — then FOCUS alert. */
+  grace_period_sec: 6,
+  /** Ignore gaze/phone alerts briefly after you put the phone down. */
+  post_phone_cooldown_sec: 2.5,
+  gaze_away_sec: 3.5,
   eyes_closed_sec: 2,
-  hand_near_face_sec: 0.8,
   no_face_grace_sec: 0.75,
   ear_threshold: 0.2,
-  gaze_yaw_threshold: 25,
-  gaze_pitch_threshold: 20,
-  /** EMA smoothing for landmarks-derived metrics (0–1, higher = smoother). */
+  /** Side-to-side only; downward look is reading/phone, not “gaze away”. */
+  gaze_yaw_threshold: 26,
+  reading_pitch_min: 10,
+  reading_pitch_max: 42,
+  reading_yaw_max: 22,
   metric_ema_alpha: 0.35,
 } as const;
 

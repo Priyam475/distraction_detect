@@ -1,7 +1,7 @@
 import type { DetectionState, DistractionKind } from "../types";
 import { focusSettings } from "../config/focusSettings";
-
-type Landmark = { x: number; y: number; z: number };
+import { phoneUsePose, readingPosture } from "./poseSignals";
+import type { Landmark } from "./types";
 
 const LEFT_EYE = [33, 160, 158, 133, 153, 144] as const;
 const RIGHT_EYE = [362, 385, 387, 263, 373, 380] as const;
@@ -49,52 +49,30 @@ function headPoseYpr(
   return { yaw, pitch };
 }
 
-function handNearFace(
-  hands: Landmark[][] | undefined,
-  face: Landmark[] | undefined,
-  frameW: number,
-  frameH: number
-): boolean {
-  if (!face?.length || !hands?.length) return false;
-  const cheekL = [face[234].x * frameW, face[234].y * frameH] as const;
-  const cheekR = [face[454].x * frameW, face[454].y * frameH] as const;
-  const mouth = [face[13].x * frameW, face[13].y * frameH] as const;
-  const anchors = [cheekL, cheekR, mouth];
-  const limit = 0.22 * frameW;
-
-  for (const hand of hands) {
-    for (const idx of [0, 8, 12]) {
-      const p = [hand[idx].x * frameW, hand[idx].y * frameH] as const;
-      for (const anchor of anchors) {
-        if (Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) < limit) return true;
-      }
-    }
-  }
-  return false;
-}
-
 export class DistractionDetector {
   private gazeAwaySince: number | null = null;
   private eyesClosedSince: number | null = null;
-  private handNearSince: number | null = null;
+  private phoneSince: number | null = null;
   private graceStartedAt: number | null = null;
   private noFaceSince: number | null = null;
+  private phoneCooldownUntil: number | null = null;
 
   private emaEar: number | null = null;
   private emaYaw: number | null = null;
   private emaPitch: number | null = null;
-  private lastHandNear = false;
+  private lastPhone = false;
 
   resetTimers(): void {
     this.gazeAwaySince = null;
     this.eyesClosedSince = null;
-    this.handNearSince = null;
+    this.phoneSince = null;
     this.graceStartedAt = null;
     this.noFaceSince = null;
+    this.phoneCooldownUntil = null;
     this.emaEar = null;
     this.emaYaw = null;
     this.emaPitch = null;
-    this.lastHandNear = false;
+    this.lastPhone = false;
   }
 
   private smooth(value: number, prev: number | null): number {
@@ -119,7 +97,7 @@ export class DistractionDetector {
           ear: this.emaEar,
           yaw: this.emaYaw,
           pitch: this.emaPitch,
-          handNear: this.lastHandNear,
+          reading: false,
           messageSuffix: " — hold still",
         });
       }
@@ -148,13 +126,33 @@ export class DistractionDetector {
     this.emaYaw = yaw;
     this.emaPitch = pitch;
 
-    const handNear = handNearFace(hands, face, frameW, frameH);
-    this.lastHandNear = handNear;
+    const phoneActive = phoneUsePose(hands, face, frameW, frameH);
+    const reading = readingPosture(
+      yaw,
+      pitch,
+      phoneActive,
+      hands,
+      face,
+      frameW,
+      frameH,
+      focusSettings.reading_pitch_min,
+      focusSettings.reading_pitch_max,
+      focusSettings.reading_yaw_max
+    );
+
+    if (this.lastPhone && !phoneActive) {
+      this.phoneCooldownUntil = now + focusSettings.post_phone_cooldown_sec;
+      this.phoneSince = null;
+      this.graceStartedAt = null;
+      this.gazeAwaySince = null;
+    }
+    this.lastPhone = phoneActive;
 
     const eyesClosed = ear < focusSettings.ear_threshold;
     const gazeAway =
-      Math.abs(yaw) > focusSettings.gaze_yaw_threshold ||
-      Math.abs(pitch) > focusSettings.gaze_pitch_threshold;
+      !reading &&
+      !phoneActive &&
+      Math.abs(yaw) > focusSettings.gaze_yaw_threshold;
 
     if (eyesClosed) {
       this.eyesClosedSince = this.eyesClosedSince ?? now;
@@ -162,16 +160,17 @@ export class DistractionDetector {
       this.eyesClosedSince = null;
     }
 
-    if (gazeAway && !handNear) {
+    if (gazeAway) {
       this.gazeAwaySince = this.gazeAwaySince ?? now;
     } else {
       this.gazeAwaySince = null;
     }
 
-    if (handNear) {
-      this.handNearSince = this.handNearSince ?? now;
-    } else {
-      this.handNearSince = null;
+    if (phoneActive) {
+      this.phoneSince = this.phoneSince ?? now;
+      this.phoneCooldownUntil = null;
+    } else if (!this.phoneCooldownUntil || now >= this.phoneCooldownUntil) {
+      this.phoneSince = null;
       this.graceStartedAt = null;
     }
 
@@ -179,7 +178,7 @@ export class DistractionDetector {
       ear,
       yaw,
       pitch,
-      handNear,
+      reading,
       messageSuffix: "",
     });
   }
@@ -190,18 +189,47 @@ export class DistractionDetector {
       ear: number | null;
       yaw: number | null;
       pitch: number | null;
-      handNear: boolean;
+      reading: boolean;
       messageSuffix: string;
     }
   ): DetectionState {
+    const inCooldown =
+      this.phoneCooldownUntil != null && now < this.phoneCooldownUntil;
+
     const sleepDur = this.eyesClosedSince ? now - this.eyesClosedSince : 0;
     const gazeDur = this.gazeAwaySince ? now - this.gazeAwaySince : 0;
-    const handDur = this.handNearSince ? now - this.handNearSince : 0;
+    const phoneDur = this.phoneSince ? now - this.phoneSince : 0;
 
     let kind: DistractionKind = "none";
     let alert = false;
     let graceRemaining: number | null = null;
     let message = `Focused${metrics.messageSuffix}`;
+
+    if (metrics.reading && !inCooldown && sleepDur < focusSettings.eyes_closed_sec) {
+      return this.snapshot(
+        "reading",
+        false,
+        null,
+        metrics.ear,
+        metrics.yaw,
+        metrics.pitch,
+        "Reading — alerts paused for book / notes",
+        now
+      );
+    }
+
+    if (inCooldown) {
+      return this.snapshot(
+        "none",
+        false,
+        null,
+        metrics.ear,
+        metrics.yaw,
+        metrics.pitch,
+        "Phone set down — settling (no false alarm)",
+        now
+      );
+    }
 
     if (sleepDur >= focusSettings.eyes_closed_sec) {
       kind = "sleeping";
@@ -213,7 +241,7 @@ export class DistractionDetector {
       alert = true;
       message = "Looking away — return focus to screen";
       this.graceStartedAt = null;
-    } else if (handDur >= focusSettings.hand_near_face_sec) {
+    } else if (phoneDur >= focusSettings.phone_confirm_sec) {
       if (this.graceStartedAt === null) {
         this.graceStartedAt = now;
       }
@@ -223,10 +251,10 @@ export class DistractionDetector {
       if (elapsedGrace >= focusSettings.grace_period_sec) {
         kind = "phone";
         alert = true;
-        message = "Phone / hand distraction — put device down";
+        message = "Phone use — put device down and refocus";
       } else {
         kind = "phone_grace";
-        message = `Phone detected — alert in ${Math.round(remaining)}s if still distracted`;
+        message = `Phone detected — FOCUS in ${Math.ceil(remaining)}s if still on device`;
       }
     }
 
