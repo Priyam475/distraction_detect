@@ -8,7 +8,11 @@ type Props = {
 };
 
 export function CameraMirror({ compact = false, detectionOnly = false }: Props) {
-  const { runtimeMode, videoRef } = useFocus();
+  const { runtimeMode, videoRef, state } = useFocus();
+  const showPhoneCue =
+    state.phone_tracking ||
+    state.kind === "phone_grace" ||
+    state.kind === "phone";
   const displayRef = useRef<HTMLVideoElement | null>(null);
   const serverMirror = apiUrl("/api/mirror");
 
@@ -35,7 +39,20 @@ export function CameraMirror({ compact = false, detectionOnly = false }: Props) 
         <h3>Live mirror</h3>
         <span className="mirror-badge">Webcam</span>
       </div>
-      <div className="mirror-frame mirror-frame-fill">
+      <div
+        className={`mirror-frame mirror-frame-fill ${
+          showPhoneCue ? "mirror-frame--phone" : ""
+        }`}
+      >
+        {showPhoneCue && (
+          <div className="mirror-phone-badge" aria-live="polite">
+            {state.alert_active
+              ? "FOCUS — put phone away"
+              : state.grace_remaining_sec != null
+                ? `Phone · ${Math.ceil(state.grace_remaining_sec)}s to FOCUS`
+                : "Phone detected"}
+          </div>
+        )}
         {runtimeMode === "browser" ? (
           <video
             ref={displayRef}

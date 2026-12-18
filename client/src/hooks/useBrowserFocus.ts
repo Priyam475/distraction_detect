@@ -75,9 +75,9 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
             baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
             runningMode: "VIDEO",
             numHands: 2,
-            minHandDetectionConfidence: 0.4,
-            minHandPresenceConfidence: 0.4,
-            minTrackingConfidence: 0.4,
+            minHandDetectionConfidence: 0.35,
+            minHandPresenceConfidence: 0.35,
+            minTrackingConfidence: 0.35,
           });
         };
         try {

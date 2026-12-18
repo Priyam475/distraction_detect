@@ -41,7 +41,7 @@ export function phoneUsePose(
   const faceCx = (px(cheekL) + px(cheekR)) / 2;
   const eyeY = (py(face[33]) + py(face[263])) / 2;
   const chinY = py(face[152]);
-  const earLimit = 0.2 * frameW;
+  const earLimit = 0.24 * frameW;
 
   const nearEar = (pt: Landmark) => {
     for (const anchor of [cheekL, cheekR, face[127], face[356]]) {
@@ -98,6 +98,22 @@ export function phoneUsePose(
     if (lowHands >= 2) return true;
   }
 
+  return false;
+}
+
+/** Phone-like head tilt when hands are hidden behind the device. */
+export function phoneHeadDownPose(
+  pitch: number,
+  yaw: number,
+  ear: number,
+  earMin: number,
+  reading: boolean,
+  studying: boolean
+): boolean {
+  if (reading || studying) return false;
+  if (ear < earMin) return false;
+  if (Math.abs(yaw) > 38) return false;
+  if (pitch >= 38 && pitch <= 72) return true;
   return false;
 }
 

@@ -5,7 +5,10 @@ export function FocusRules() {
       <div className="rules-grid">
         <div>
           <strong>Phone / device</strong>
-          <p>Hand at ear or screen held in front of face for several seconds.</p>
+          <p>
+            Hands at ear or screen near face; 7s visible countdown, then one FOCUS
+            beep. Focused study stays quiet.
+          </p>
         </div>
         <div>
           <strong>Study / reading</strong>

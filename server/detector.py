@@ -42,6 +42,7 @@ class DetectionSnapshot:
     yaw: Optional[float]
     pitch: Optional[float]
     message: str
+    phone_tracking: bool = False
     timestamp: float = field(default_factory=time.time)
 
 
@@ -119,7 +120,7 @@ def _phone_use_pose(
     face_cx = (_px(cheek_l, frame_w) + _px(cheek_r, frame_w)) / 2
     eye_y = (_py(face_landmarks[33], frame_h) + _py(face_landmarks[263], frame_h)) / 2
     chin_y = _py(face_landmarks[152], frame_h)
-    ear_limit = 0.2 * frame_w
+    ear_limit = 0.24 * frame_w
 
     def near_ear(pt: object) -> bool:
         for anchor in (cheek_l, cheek_r, face_landmarks[127], face_landmarks[356]):
@@ -162,6 +163,25 @@ def _phone_use_pose(
         low = sum(1 for h in hand_landmarks_list if _py(h[0], frame_h) > eye_y - 0.05 * frame_h)
         if low >= 2:
             return True
+    return False
+
+
+def _phone_head_down_pose(
+    pitch: float,
+    yaw: float,
+    ear: float,
+    ear_min: float,
+    reading: bool,
+    studying: bool,
+) -> bool:
+    if reading or studying:
+        return False
+    if ear < ear_min:
+        return False
+    if abs(yaw) > 38:
+        return False
+    if 38 <= pitch <= 72:
+        return True
     return False
 
 
@@ -218,7 +238,7 @@ class DistractionDetector:
         self._gaze_away_since: Optional[float] = None
         self._eyes_closed_since: Optional[float] = None
         self._phone_since: Optional[float] = None
-        self._grace_started_at: Optional[float] = None
+        self._phone_miss_streak: int = 0
         self._no_face_since: Optional[float] = None
         self._phone_cooldown_until: Optional[float] = None
 
@@ -239,7 +259,7 @@ class DistractionDetector:
         self._gaze_away_since = None
         self._eyes_closed_since = None
         self._phone_since = None
-        self._grace_started_at = None
+        self._phone_miss_streak = 0
         self._no_face_since = None
         self._phone_cooldown_until = None
         self._ema_ear = None
@@ -300,6 +320,8 @@ class DistractionDetector:
         sleep_dur = (now - self._eyes_closed_since) if self._eyes_closed_since else 0
         gaze_dur = (now - self._gaze_away_since) if self._gaze_away_since else 0
         phone_dur = (now - self._phone_since) if self._phone_since else 0
+        phone_limit = settings.phone_distraction_sec
+        phone_tracking = self._phone_since is not None
 
         raw_kind = DistractionKind.NONE
         raw_alert = False
@@ -320,25 +342,20 @@ class DistractionDetector:
             raw_kind = DistractionKind.SLEEPING
             raw_alert = True
             message = "Eyes closed"
-            self._grace_started_at = None
         elif gaze_dur >= settings.gaze_away_sec:
             raw_kind = DistractionKind.GAZE_AWAY
             raw_alert = True
             message = "Head turned away from desk"
-            self._grace_started_at = None
-        elif phone_dur >= settings.phone_confirm_sec:
-            if self._grace_started_at is None:
-                self._grace_started_at = now
-            elapsed_grace = now - self._grace_started_at
-            remaining = max(0.0, settings.grace_period_sec - elapsed_grace)
+        elif phone_tracking and phone_dur >= settings.phone_confirm_sec:
+            remaining = max(0.0, phone_limit - phone_dur)
             grace_remaining = remaining
-            if elapsed_grace >= settings.grace_period_sec:
+            if phone_dur >= phone_limit:
                 raw_kind = DistractionKind.PHONE
                 raw_alert = True
-                message = "Phone / device detected"
+                message = "Phone / device — FOCUS"
             else:
                 raw_kind = DistractionKind.PHONE_GRACE
-                message = f"Phone detected — {remaining:.0f}s until FOCUS (7s total)"
+                message = f"Phone detected — {math.ceil(remaining)}s until FOCUS"
 
         next_kind = (
             self._stable_kind if in_cooldown and raw_kind == DistractionKind.NONE else raw_kind
@@ -356,6 +373,7 @@ class DistractionDetector:
             kind=kind,
             alert_active=alert,
             grace_remaining_sec=grace_remaining,
+            phone_tracking=phone_tracking,
             ear=ear,
             yaw=yaw,
             pitch=pitch,
@@ -415,11 +433,21 @@ class DistractionDetector:
         self._ema_yaw = yaw
         self._ema_pitch = pitch
 
-        phone_raw = _phone_use_pose(hands, face_lms, w, h, pitch, yaw)
+        reading_pre = _reading_posture(yaw, pitch, False)
+        studying_pre = not reading_pre and _study_work_posture(yaw, pitch, ear, False)
+        phone_hands = _phone_use_pose(hands, face_lms, w, h, pitch, yaw)
+        phone_head = _phone_head_down_pose(
+            pitch, yaw, ear, settings.ear_threshold, reading_pre, studying_pre
+        )
+        phone_raw = phone_hands or phone_head
         if phone_raw:
-            self._phone_votes = min(8, self._phone_votes + 2)
+            self._phone_miss_streak = 0
+            self._phone_votes = min(12, self._phone_votes + 3)
         else:
-            self._phone_votes = max(0, self._phone_votes - 1)
+            self._phone_miss_streak += 1
+            if self._phone_miss_streak >= 2:
+                self._phone_votes = max(0, self._phone_votes - 1)
+                self._phone_miss_streak = 0
         phone_active = self._phone_votes >= settings.phone_votes_required
         reading = _reading_posture(yaw, pitch, phone_active)
         studying = not reading and _study_work_posture(yaw, pitch, ear, phone_active)
@@ -454,7 +482,6 @@ class DistractionDetector:
             self._phone_release_since = self._phone_release_since or now
             if now - self._phone_release_since >= settings.phone_release_sec:
                 self._phone_since = None
-                self._grace_started_at = None
                 self._phone_release_since = None
 
         mode = "reading" if reading else "study" if studying else "work"

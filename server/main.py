@@ -47,6 +47,7 @@ def _snapshot_to_dict(s: DetectionSnapshot) -> dict[str, Any]:
         "kind": s.kind.value,
         "alert_active": s.alert_active,
         "grace_remaining_sec": s.grace_remaining_sec,
+        "phone_tracking": s.phone_tracking,
         "ear": s.ear,
         "yaw": s.yaw,
         "pitch": s.pitch,

@@ -41,7 +41,10 @@ export function FloatingMiniBar({
   if (!visible) return null;
 
   const alert = state.alert_active;
-  const kindLabel = state.kind.replace(/_/g, " ");
+  const kindLabel =
+    state.kind === "phone_grace"
+      ? "Phone (7s timer)"
+      : state.kind.replace(/_/g, " ");
 
   return (
     <div

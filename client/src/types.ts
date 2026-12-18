@@ -12,6 +12,8 @@ export interface DetectionState {
   kind: DistractionKind;
   alert_active: boolean;
   grace_remaining_sec: number | null;
+  /** True while phone pose is latched (countdown or alert). */
+  phone_tracking?: boolean;
   ear: number | null;
   yaw: number | null;
   pitch: number | null;

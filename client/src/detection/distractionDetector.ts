@@ -1,6 +1,11 @@
 import type { DetectionState, DistractionKind } from "../types";
 import { focusSettings } from "../config/focusSettings";
-import { phoneUsePose, readingPosture, studyWorkPosture } from "./poseSignals";
+import {
+  phoneHeadDownPose,
+  phoneUsePose,
+  readingPosture,
+  studyWorkPosture,
+} from "./poseSignals";
 import type { Landmark } from "./types";
 
 const LEFT_EYE = [33, 160, 158, 133, 153, 144] as const;
@@ -53,8 +58,8 @@ export class DistractionDetector {
   private eyesClosedSince: number | null = null;
   private phoneSince: number | null = null;
   private phoneReleaseSince: number | null = null;
-  private graceStartedAt: number | null = null;
   private noFaceSince: number | null = null;
+  private phoneMissStreak = 0;
   private phoneCooldownUntil: number | null = null;
 
   private gazeLatched = false;
@@ -74,8 +79,8 @@ export class DistractionDetector {
     this.eyesClosedSince = null;
     this.phoneSince = null;
     this.phoneReleaseSince = null;
-    this.graceStartedAt = null;
     this.noFaceSince = null;
+    this.phoneMissStreak = 0;
     this.phoneCooldownUntil = null;
     this.gazeLatched = false;
     this.alertLatched = false;
@@ -165,9 +170,48 @@ export class DistractionDetector {
     this.emaYaw = yaw;
     this.emaPitch = pitch;
 
-    const phoneRaw = phoneUsePose(hands, face, frameW, frameH, pitch, yaw);
-    if (phoneRaw) this.phoneVotes = Math.min(8, this.phoneVotes + 2);
-    else this.phoneVotes = Math.max(0, this.phoneVotes - 1);
+    const readingPre = readingPosture(
+      yaw,
+      pitch,
+      false,
+      focusSettings.reading_pitch_min,
+      focusSettings.reading_pitch_max,
+      focusSettings.reading_yaw_max
+    );
+    const studyingPre =
+      !readingPre &&
+      studyWorkPosture(
+        yaw,
+        pitch,
+        ear,
+        false,
+        focusSettings.ear_threshold,
+        focusSettings.study_yaw_max,
+        focusSettings.study_pitch_min,
+        focusSettings.study_pitch_max
+      );
+
+    const phoneHands = phoneUsePose(hands, face, frameW, frameH, pitch, yaw);
+    const phoneHead = phoneHeadDownPose(
+      pitch,
+      yaw,
+      ear,
+      focusSettings.ear_threshold,
+      readingPre,
+      studyingPre
+    );
+    const phoneRaw = phoneHands || phoneHead;
+
+    if (phoneRaw) {
+      this.phoneMissStreak = 0;
+      this.phoneVotes = Math.min(12, this.phoneVotes + 3);
+    } else {
+      this.phoneMissStreak += 1;
+      if (this.phoneMissStreak >= 2) {
+        this.phoneVotes = Math.max(0, this.phoneVotes - 1);
+        this.phoneMissStreak = 0;
+      }
+    }
 
     const phoneActive = this.phoneVotes >= focusSettings.phone_votes_required;
 
@@ -225,7 +269,6 @@ export class DistractionDetector {
       this.phoneReleaseSince = this.phoneReleaseSince ?? now;
       if (now - this.phoneReleaseSince >= focusSettings.phone_release_sec) {
         this.phoneSince = null;
-        this.graceStartedAt = null;
         this.phoneReleaseSince = null;
       }
     }
@@ -253,6 +296,8 @@ export class DistractionDetector {
     const sleepDur = this.eyesClosedSince ? now - this.eyesClosedSince : 0;
     const gazeDur = this.gazeAwaySince ? now - this.gazeAwaySince : 0;
     const phoneDur = this.phoneSince ? now - this.phoneSince : 0;
+    const phoneLimit = focusSettings.phone_distraction_sec;
+    const phoneTracking = this.phoneSince != null;
 
     let rawKind: DistractionKind = "none";
     let rawAlert = false;
@@ -273,24 +318,20 @@ export class DistractionDetector {
       rawKind = "sleeping";
       rawAlert = true;
       message = "Eyes closed";
-      this.graceStartedAt = null;
     } else if (gazeDur >= focusSettings.gaze_away_sec) {
       rawKind = "gaze_away";
       rawAlert = true;
       message = "Head turned away from desk";
-      this.graceStartedAt = null;
-    } else if (phoneDur >= focusSettings.phone_confirm_sec) {
-      if (this.graceStartedAt === null) this.graceStartedAt = now;
-      const elapsedGrace = now - this.graceStartedAt;
-      const remaining = Math.max(0, focusSettings.grace_period_sec - elapsedGrace);
+    } else if (phoneTracking && phoneDur >= focusSettings.phone_confirm_sec) {
+      const remaining = Math.max(0, phoneLimit - phoneDur);
       graceRemaining = remaining;
-      if (elapsedGrace >= focusSettings.grace_period_sec) {
+      if (phoneDur >= phoneLimit) {
         rawKind = "phone";
         rawAlert = true;
-        message = "Phone / device detected";
+        message = "Phone / device — FOCUS";
       } else {
         rawKind = "phone_grace";
-        message = `Phone detected — ${Math.ceil(remaining)}s until FOCUS (7s total)`;
+        message = `Phone detected — ${Math.ceil(remaining)}s until FOCUS`;
       }
     } else if (metrics.mode === "study") {
       rawKind = "study";
@@ -310,6 +351,7 @@ export class DistractionDetector {
       kind: alert && kind === "none" ? "phone" : kind,
       alert_active: alert,
       grace_remaining_sec: graceRemaining,
+      phone_tracking: phoneTracking,
       ear: metrics.ear,
       yaw: metrics.yaw,
       pitch: metrics.pitch,

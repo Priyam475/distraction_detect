@@ -1,4 +1,5 @@
 import type { DetectionState } from "../types";
+import { focusSettings } from "../config/focusSettings";
 
 const kindLabels: Record<string, string> = {
   none: "Focused",
@@ -31,11 +32,24 @@ interface Props {
 
 export function StatusCard({ state, connected, runtimeMode, compact }: Props) {
   const cls = kindClass[state.kind] ?? "status-muted";
+  const tracking = state.phone_tracking && !state.alert_active;
+  const timerTotal = focusSettings.phone_distraction_sec;
+  const timerPct =
+    state.grace_remaining_sec != null
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            ((timerTotal - state.grace_remaining_sec) / timerTotal) * 100
+          )
+        )
+      : 0;
+
   return (
     <div
       className={`status-card ${cls} ${compact ? "status-compact" : ""} ${
         state.alert_active ? "alert-pulse" : ""
-      }`}
+      } ${tracking ? "status-card--phone-track" : ""}`}
     >
       <div className="status-header">
         <span className={`live-dot ${connected ? "on" : ""}`} />
@@ -49,11 +63,32 @@ export function StatusCard({ state, connected, runtimeMode, compact }: Props) {
       </div>
       <h2 className="status-kind">{kindLabels[state.kind] ?? state.kind}</h2>
       <p className="status-message">{state.message}</p>
-      {state.grace_remaining_sec != null && (
-        <p className="status-grace">
-          Grace: <strong>{state.grace_remaining_sec.toFixed(0)}s</strong> until
-          alert
+      {tracking && (
+        <p className="status-phone-track" aria-live="polite">
+          <span className="phone-track-dot" /> Phone in view — counting down
         </p>
+      )}
+      {state.grace_remaining_sec != null && !state.alert_active && (
+        <div className="phone-timer-block">
+          <div className="phone-timer-row">
+            <span>FOCUS in</span>
+            <strong className="phone-timer-digits">
+              {Math.ceil(state.grace_remaining_sec)}s
+            </strong>
+          </div>
+          <div
+            className="phone-timer-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={timerTotal}
+            aria-valuenow={Math.ceil(state.grace_remaining_sec)}
+          >
+            <div
+              className="phone-timer-fill"
+              style={{ width: `${timerPct}%` }}
+            />
+          </div>
+        </div>
       )}
       <StatusMetrics state={state} />
     </div>
