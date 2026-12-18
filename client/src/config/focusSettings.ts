@@ -1,10 +1,10 @@
 /** Detection tunables — kept in sync with server/config.py defaults. */
 export const focusSettings = {
-  phone_confirm_sec: 0.75,
+  phone_confirm_sec: 0.5,
   grace_period_sec: 7,
   post_phone_cooldown_sec: 3,
-  phone_release_sec: 0.85,
-  phone_votes_required: 3,
+  phone_release_sec: 1.0,
+  phone_votes_required: 2,
   gaze_away_sec: 4.5,
   eyes_closed_sec: 2.2,
   no_face_grace_sec: 0.9,

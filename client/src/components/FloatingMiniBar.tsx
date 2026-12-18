@@ -62,7 +62,9 @@ export function FloatingMiniBar({
       <div className="floating-bar-body">
         <p className="floating-bar-title">{alert ? "FOCUS" : kindLabel}</p>
         <p className="floating-bar-sub">
-          {state.message}
+          {state.kind === "phone_grace" && state.grace_remaining_sec != null
+            ? `Phone timer ${Math.ceil(state.grace_remaining_sec)}s → FOCUS`
+            : state.message}
           {tabInBackground ? " · background" : ""}
         </p>
       </div>

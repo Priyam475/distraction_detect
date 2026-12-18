@@ -165,8 +165,8 @@ export class DistractionDetector {
     this.emaYaw = yaw;
     this.emaPitch = pitch;
 
-    const phoneRaw = phoneUsePose(hands, face, frameW, frameH);
-    if (phoneRaw) this.phoneVotes = Math.min(6, this.phoneVotes + 1);
+    const phoneRaw = phoneUsePose(hands, face, frameW, frameH, pitch, yaw);
+    if (phoneRaw) this.phoneVotes = Math.min(8, this.phoneVotes + 2);
     else this.phoneVotes = Math.max(0, this.phoneVotes - 1);
 
     const phoneActive = this.phoneVotes >= focusSettings.phone_votes_required;
@@ -290,7 +290,7 @@ export class DistractionDetector {
         message = "Phone / device detected";
       } else {
         rawKind = "phone_grace";
-        message = `Device in hand — alert in ${Math.ceil(remaining)}s`;
+        message = `Phone detected — ${Math.ceil(remaining)}s until FOCUS (7s total)`;
       }
     } else if (metrics.mode === "study") {
       rawKind = "study";
@@ -299,7 +299,11 @@ export class DistractionDetector {
 
     const nextKind =
       inCooldown && rawKind === "none" ? this.stableKind : rawKind;
-    const kind = this.setStableKind(nextKind, now, rawAlert);
+    const forceKind =
+      rawAlert ||
+      rawKind === "phone_grace" ||
+      rawKind === "phone";
+    const kind = this.setStableKind(nextKind, now, forceKind);
     const alert = this.applyAlertLatch(rawAlert, now);
 
     return {

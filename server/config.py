@@ -3,11 +3,11 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     camera_index: int = 0
-    phone_confirm_sec: float = 0.75
+    phone_confirm_sec: float = 0.5
     grace_period_sec: float = 7.0
     post_phone_cooldown_sec: float = 3.0
-    phone_release_sec: float = 0.85
-    phone_votes_required: int = 3
+    phone_release_sec: float = 1.0
+    phone_votes_required: int = 2
     gaze_away_sec: float = 4.5
     eyes_closed_sec: float = 2.2
     no_face_grace_sec: float = 0.9

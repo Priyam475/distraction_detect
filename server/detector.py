@@ -84,11 +84,32 @@ def _py(lm: object, frame_h: int) -> float:
     return float(lm.y * frame_h)  # type: ignore[attr-defined]
 
 
+def _hand_in_device_zone(
+    hand: Sequence,
+    face_cx: float,
+    eye_y: float,
+    chin_y: float,
+    frame_w: int,
+    frame_h: int,
+    widen: bool,
+) -> bool:
+    y_max = chin_y + (0.42 if widen else 0.14) * frame_h
+    x_limit = (0.5 if widen else 0.32) * frame_w
+    y_min = eye_y - (0.14 if widen else 0.05) * frame_h
+    for idx in (0, 5, 8, 9, 12):
+        x, y = _px(hand[idx], frame_w), _py(hand[idx], frame_h)
+        if y > y_min and y < y_max and abs(x - face_cx) < x_limit:
+            return True
+    return False
+
+
 def _phone_use_pose(
     hand_landmarks_list: Optional[List],
     face_landmarks: Optional[Sequence],
     frame_w: int,
     frame_h: int,
+    pitch: float = 0.0,
+    yaw: float = 0.0,
 ) -> bool:
     if not face_landmarks or not hand_landmarks_list:
         return False
@@ -98,7 +119,7 @@ def _phone_use_pose(
     face_cx = (_px(cheek_l, frame_w) + _px(cheek_r, frame_w)) / 2
     eye_y = (_py(face_landmarks[33], frame_h) + _py(face_landmarks[263], frame_h)) / 2
     chin_y = _py(face_landmarks[152], frame_h)
-    ear_limit = 0.19 * frame_w
+    ear_limit = 0.2 * frame_w
 
     def near_ear(pt: object) -> bool:
         for anchor in (cheek_l, cheek_r, face_landmarks[127], face_landmarks[356]):
@@ -108,32 +129,38 @@ def _phone_use_pose(
                 return True
         return False
 
+    zone_hits = 0
+    wide_hits = 0
     for hand in hand_landmarks_list:
         if near_ear(hand[0]) or near_ear(hand[8]):
             return True
         thumb, index = hand[4], hand[8]
         pinch = np.linalg.norm(
             [_px(thumb, frame_w) - _px(index, frame_w), _py(thumb, frame_h) - _py(index, frame_h)]
-        ) < 0.075 * frame_w
+        ) < 0.09 * frame_w
         pinch_y = (_py(thumb, frame_h) + _py(index, frame_h)) / 2
         pinch_x = (_px(thumb, frame_w) + _px(index, frame_w)) / 2
         pinch_front = (
-            pinch_y > eye_y - 0.04 * frame_h
-            and pinch_y < chin_y + 0.12 * frame_h
-            and abs(pinch_x - face_cx) < 0.32 * frame_w
+            pinch_y > eye_y - 0.06 * frame_h
+            and pinch_y < chin_y + 0.16 * frame_h
+            and abs(pinch_x - face_cx) < 0.38 * frame_w
         )
         if pinch and pinch_front:
             return True
-        front_hits = 0
-        for idx in (0, 8, 5):
-            x, y = _px(hand[idx], frame_w), _py(hand[idx], frame_h)
-            if (
-                y > eye_y - 0.05 * frame_h
-                and y < chin_y + 0.11 * frame_h
-                and abs(x - face_cx) < 0.3 * frame_w
-            ):
-                front_hits += 1
-        if front_hits >= 2:
+        if _hand_in_device_zone(hand, face_cx, eye_y, chin_y, frame_w, frame_h, False):
+            zone_hits += 1
+        if _hand_in_device_zone(hand, face_cx, eye_y, chin_y, frame_w, frame_h, True):
+            wide_hits += 1
+
+    if zone_hits >= 2:
+        return True
+    if wide_hits >= 2 and abs(yaw) < 42:
+        return True
+    if wide_hits >= 1 and 15 < pitch < 88 and abs(yaw) < 38:
+        return True
+    if len(hand_landmarks_list) >= 2 and pitch > 20 and abs(yaw) < 40:
+        low = sum(1 for h in hand_landmarks_list if _py(h[0], frame_h) > eye_y - 0.05 * frame_h)
+        if low >= 2:
             return True
     return False
 
@@ -311,12 +338,16 @@ class DistractionDetector:
                 message = "Phone / device detected"
             else:
                 raw_kind = DistractionKind.PHONE_GRACE
-                message = f"Device in hand — alert in {remaining:.0f}s"
+                message = f"Phone detected — {remaining:.0f}s until FOCUS (7s total)"
 
         next_kind = (
             self._stable_kind if in_cooldown and raw_kind == DistractionKind.NONE else raw_kind
         )
-        kind = self._set_stable_kind(next_kind, now, raw_alert)
+        force_kind = raw_alert or raw_kind in (
+            DistractionKind.PHONE_GRACE,
+            DistractionKind.PHONE,
+        )
+        kind = self._set_stable_kind(next_kind, now, force_kind)
         alert = self._apply_alert_latch(raw_alert, now)
         if alert and kind == DistractionKind.NONE:
             kind = DistractionKind.PHONE
@@ -384,9 +415,9 @@ class DistractionDetector:
         self._ema_yaw = yaw
         self._ema_pitch = pitch
 
-        phone_raw = _phone_use_pose(hands, face_lms, w, h)
+        phone_raw = _phone_use_pose(hands, face_lms, w, h, pitch, yaw)
         if phone_raw:
-            self._phone_votes = min(6, self._phone_votes + 1)
+            self._phone_votes = min(8, self._phone_votes + 2)
         else:
             self._phone_votes = max(0, self._phone_votes - 1)
         phone_active = self._phone_votes >= settings.phone_votes_required

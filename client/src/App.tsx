@@ -33,7 +33,7 @@ export default function App() {
 
   return (
     <>
-      {!window.focusGuard && state.alert_active && !floating && (
+      {!window.focusGuard && state.alert_active && (
         <div className="inpage-overlay-wrap">
           <OverlayView />
         </div>
