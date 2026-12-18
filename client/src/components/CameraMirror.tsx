@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useFocus } from "../context/FocusContext";
 import { apiUrl } from "../config/env";
 
@@ -8,20 +9,25 @@ type Props = {
 
 export function CameraMirror({ compact = false, detectionOnly = false }: Props) {
   const { runtimeMode, videoRef } = useFocus();
+  const displayRef = useRef<HTMLVideoElement | null>(null);
   const serverMirror = apiUrl("/api/mirror");
 
-  if (detectionOnly) {
-    if (runtimeMode !== "browser") return null;
-    return (
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
-        className="detection-video"
-      />
-    );
-  }
+  useEffect(() => {
+    if (runtimeMode !== "browser" || detectionOnly) return;
+    const sync = () => {
+      const src = videoRef.current;
+      const display = displayRef.current;
+      if (src?.srcObject && display && display.srcObject !== src.srcObject) {
+        display.srcObject = src.srcObject;
+        void display.play().catch(() => {});
+      }
+    };
+    sync();
+    const id = window.setInterval(sync, 400);
+    return () => clearInterval(id);
+  }, [runtimeMode, detectionOnly, videoRef]);
+
+  if (detectionOnly) return null;
 
   return (
     <div className={`mirror-card ${compact ? "mirror-compact" : ""} mirror-dock`}>
@@ -32,7 +38,7 @@ export function CameraMirror({ compact = false, detectionOnly = false }: Props) 
       <div className="mirror-frame mirror-frame-fill">
         {runtimeMode === "browser" ? (
           <video
-            ref={videoRef}
+            ref={displayRef}
             autoPlay
             playsInline
             muted

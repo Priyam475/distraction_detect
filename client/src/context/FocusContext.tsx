@@ -81,6 +81,14 @@ function BrowserFocusProvider({ children }: { children: ReactNode }) {
         videoRef,
       }}
     >
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className="detection-pipeline-video"
+        aria-hidden
+      />
       {children}
     </FocusContext.Provider>
   );

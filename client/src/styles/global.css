@@ -498,12 +498,28 @@ body {
   display: grid;
   gap: 8px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1.22fr);
-  grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-areas:
     "head head head"
-    "stats stats stats"
-    "alert alert alert"
+    "mid mid mid"
     "status mirror chart";
+}
+
+.focus-mid {
+  grid-area: mid;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.detection-pipeline-video {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
 }
 
 .focus-top {
@@ -512,15 +528,6 @@ body {
 
 .stat-strip {
   grid-area: stats;
-}
-
-.focus-alert-slot {
-  grid-area: alert;
-  min-height: 0;
-}
-
-.focus-alert-slot:empty {
-  display: none;
 }
 
 .panel-status {
@@ -843,11 +850,10 @@ body {
 @media (max-width: 900px) {
   .focus-shell {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto auto minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 0.9fr);
     grid-template-areas:
       "head head"
-      "stats stats"
-      "alert alert"
+      "mid mid"
       "status mirror"
       "chart chart";
   }

@@ -61,10 +61,9 @@ export default function App() {
           </div>
         </header>
 
-        <FocusStatStrip stats={stats} state={state} timelineAlerts={timelineAlerts} />
-
-        <div className="focus-alert-slot">
+        <div className="focus-mid">
           {state.alert_active && <AlertBanner state={state} />}
+          <FocusStatStrip stats={stats} state={state} timelineAlerts={timelineAlerts} />
         </div>
 
         <div className="panel-status">
@@ -83,12 +82,6 @@ export default function App() {
           <FocusChart history={history} fill />
         </div>
       </div>
-
-      {floating && (
-        <div className="detection-sink">
-          <CameraMirror detectionOnly />
-        </div>
-      )}
 
       <FloatingMiniBar
         visible={floating}

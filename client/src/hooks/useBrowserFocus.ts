@@ -21,11 +21,23 @@ const defaultState: DetectionState = {
   ear: null,
   yaw: null,
   pitch: null,
-  message: "Starting camera…",
+  message: "Loading detection models…",
   timestamp: Date.now() / 1000,
 };
 
 const HISTORY_MAX = 500;
+
+async function waitForVideo(
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  ms = 8000
+): Promise<HTMLVideoElement | null> {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    if (videoRef.current) return videoRef.current;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  return null;
+}
 
 export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | null>) {
   const [connected, setConnected] = useState(false);
@@ -43,14 +55,16 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
     let stream: MediaStream | null = null;
     let face: FaceLandmarker | null = null;
     let hands: HandLandmarker | null = null;
+
     const run = async () => {
       detectorRef.current = new DistractionDetector();
+      setState((s) => ({ ...s, message: "Loading AI models…" }));
 
       try {
         const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM);
-        const tryGpu = async () => {
+        const makeLandmarkers = async (delegate: "GPU" | "CPU") => {
           face = await FaceLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: "GPU" },
+            baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate },
             runningMode: "VIDEO",
             numFaces: 1,
             minFaceDetectionConfidence: 0.4,
@@ -58,7 +72,7 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
             minTrackingConfidence: 0.4,
           });
           hands = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: "GPU" },
+            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
             runningMode: "VIDEO",
             numHands: 2,
             minHandDetectionConfidence: 0.4,
@@ -67,34 +81,22 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
           });
         };
         try {
-          await tryGpu();
+          await makeLandmarkers("GPU");
         } catch {
-          face = await FaceLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: "CPU" },
-            runningMode: "VIDEO",
-            numFaces: 1,
-            minFaceDetectionConfidence: 0.4,
-            minFacePresenceConfidence: 0.4,
-            minTrackingConfidence: 0.4,
-          });
-          hands = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: "CPU" },
-            runningMode: "VIDEO",
-            numHands: 2,
-            minHandDetectionConfidence: 0.4,
-            minHandPresenceConfidence: 0.4,
-            minTrackingConfidence: 0.4,
-          });
+          await makeLandmarkers("CPU");
         }
       } catch {
         if (!cancelled) {
           setState((s) => ({
             ...s,
-            message: "Could not load detection models — check connection",
+            message: "Could not load detection models — refresh and try again",
           }));
         }
         return;
       }
+
+      if (cancelled) return;
+      setState((s) => ({ ...s, message: "Requesting camera…" }));
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -110,57 +112,90 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
           setState((s) => ({
             ...s,
             kind: "no_face",
-            message: "Camera permission denied or unavailable",
+            message: "Allow camera permission in the browser bar",
           }));
         }
         return;
       }
 
-      const video = videoRef.current;
-      if (!video || cancelled) return;
-      video.srcObject = stream;
-      await video.play();
+      const video = await waitForVideo(videoRef);
+      if (!video || cancelled) {
+        if (!cancelled) {
+          setState((s) => ({
+            ...s,
+            message: "Camera element not ready — refresh page",
+          }));
+        }
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
 
-      if (!cancelled) setConnected(true);
+      video.srcObject = stream;
+      video.muted = true;
+      try {
+        await video.play();
+      } catch {
+        /* autoplay policies */
+      }
+
+      const waitDims = async () => {
+        for (let i = 0; i < 80; i++) {
+          if (video.videoWidth > 0) return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      await waitDims();
+
+      if (cancelled) return;
+      setConnected(true);
+      setState((s) => ({ ...s, message: "Focused on work" }));
 
       let lastTs = -1;
       let lastHistoryTs = 0;
 
       const processOnce = () => {
-        if (cancelled || !video.videoWidth) return;
+        if (cancelled || !video.videoWidth || !face || !hands) return;
 
-        const nowMs = performance.now();
-        if (nowMs - lastTs < 24) return;
-        lastTs = nowMs;
-        frameCounter += 1;
+        try {
+          const nowMs = performance.now();
+          if (nowMs - lastTs < 24) return;
+          lastTs = nowMs;
 
-        const faceRes = face!.detectForVideo(video, nowMs);
-        const handRes = hands!.detectForVideo(video, nowMs);
-        const faceLms = faceRes.faceLandmarks?.[0];
-        const handLms = handRes.handLandmarks ?? undefined;
+          const faceRes = face.detectForVideo(video, nowMs);
+          const handRes = hands.detectForVideo(video, nowMs);
+          const faceLms = faceRes.faceLandmarks?.[0];
+          const handLms = handRes.handLandmarks ?? undefined;
 
-        const snap = detectorRef.current!.processFrame(
-          faceLms,
-          handLms,
-          video.videoWidth,
-          video.videoHeight
-        );
+          const snap = detectorRef.current!.processFrame(
+            faceLms,
+            handLms,
+            video.videoWidth,
+            video.videoHeight
+          );
 
-        setState(snap);
-        if (snap.timestamp - lastHistoryTs >= 0.45) {
-          lastHistoryTs = snap.timestamp;
-          setHistory((prev) => {
-            const next = [
-              ...prev,
-              { t: snap.timestamp, alert: snap.alert_active ? 1 : 0, kind: snap.kind },
-            ];
-            const trimmed = next.length > HISTORY_MAX ? next.slice(-HISTORY_MAX) : next;
-            historyRef.current = trimmed;
-            publishFocusState(snap, trimmed);
-            return trimmed;
-          });
-        } else {
-          publishFocusState(snap, historyRef.current);
+          setState(snap);
+          if (snap.timestamp - lastHistoryTs >= 0.45) {
+            lastHistoryTs = snap.timestamp;
+            setHistory((prev) => {
+              const next = [
+                ...prev,
+                {
+                  t: snap.timestamp,
+                  alert: snap.alert_active ? 1 : 0,
+                  kind: snap.kind,
+                },
+              ];
+              const trimmed =
+                next.length > HISTORY_MAX ? next.slice(-HISTORY_MAX) : next;
+              historyRef.current = trimmed;
+              publishFocusState(snap, trimmed);
+              return trimmed;
+            });
+          } else {
+            publishFocusState(snap, historyRef.current);
+          }
+        } catch (err) {
+          console.error("Focus detection frame error", err);
         }
       };
 
@@ -196,7 +231,6 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
       document.addEventListener("visibilitychange", visHandlerRef.current);
       if (document.hidden) startBg();
       else rafRef.current = requestAnimationFrame(loopRaf);
-
     };
 
     void run();
