@@ -132,6 +132,10 @@ body {
   display: block;
 }
 
+.mirror-video {
+  transform: scaleX(-1);
+}
+
 .mirror-caption {
   margin: 0.5rem 0 0;
   font-size: 0.8rem;

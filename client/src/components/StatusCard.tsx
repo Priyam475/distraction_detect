@@ -21,16 +21,21 @@ const kindClass: Record<string, string> = {
 interface Props {
   state: DetectionState;
   connected: boolean;
+  runtimeMode?: string;
 }
 
-export function StatusCard({ state, connected }: Props) {
+export function StatusCard({ state, connected, runtimeMode }: Props) {
   const cls = kindClass[state.kind] ?? "status-muted";
   return (
     <div className={`status-card ${cls}`}>
       <div className="status-header">
         <span className={`live-dot ${connected ? "on" : ""}`} />
         <span className="status-label">
-          {connected ? "Live" : "Reconnecting…"}
+          {connected
+            ? runtimeMode === "browser"
+              ? "Live (browser)"
+              : "Live"
+            : "Reconnecting…"}
         </span>
       </div>
       <h2 className="status-kind">{kindLabels[state.kind] ?? state.kind}</h2>

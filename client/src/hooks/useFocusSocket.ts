@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { startAlertSiren, stopAlertSiren } from "../utils/alertSound";
 import type { DetectionState, HistoryPoint } from "../types";
 
-const WS_URL = "ws://127.0.0.1:8765/ws";
-const API = "http://127.0.0.1:8765";
+import { apiUrl, wsUrl } from "../config/env";
 
 const defaultState: DetectionState = {
   kind: "none",
@@ -27,7 +26,7 @@ export function useFocusSocket() {
     let reconnectTimer: ReturnType<typeof setTimeout>;
 
     const connect = () => {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(wsUrl("/ws"));
       ws.onopen = () => setConnected(true);
       ws.onclose = () => {
         setConnected(false);
@@ -48,7 +47,7 @@ export function useFocusSocket() {
 
     connect();
 
-    fetch(`${API}/api/history`)
+    fetch(apiUrl("/api/history"))
       .then((r) => r.json())
       .then(setHistory)
       .catch(() => {});

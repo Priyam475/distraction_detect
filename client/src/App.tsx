@@ -3,10 +3,10 @@ import { CameraMirror } from "./components/CameraMirror";
 import { FocusChart } from "./components/FocusChart";
 import { OverlayView } from "./components/OverlayView";
 import { StatusCard } from "./components/StatusCard";
-import { useFocusSocket } from "./hooks/useFocusSocket";
+import { useFocus } from "./context/FocusContext";
 
 export default function App() {
-  const { connected, state, history } = useFocusSocket();
+  const { connected, state, history, runtimeMode } = useFocus();
 
   return (
     <div className="app">
@@ -28,7 +28,7 @@ export default function App() {
       <AlertBanner state={state} />
 
       <main className="grid">
-        <StatusCard state={state} connected={connected} />
+        <StatusCard state={state} connected={connected} runtimeMode={runtimeMode} />
         <CameraMirror />
         <FocusChart history={history} />
         <section className="info-card">
@@ -48,9 +48,9 @@ export default function App() {
             </li>
           </ul>
           <p className="run-hint">
-            Run Electron for the quarter-screen floating mirror and{" "}
-            <em>FOCUS</em> overlay on top of all apps, plus repeating alert
-            beeps until you refocus.
+            {runtimeMode === "browser"
+              ? "Detection runs in your browser — allow camera access when prompted. Deployed builds use browser mode (Vercel-ready)."
+              : "Run Electron for the quarter-screen floating mirror and FOCUS overlay on top of all apps, plus repeating alert beeps until you refocus."}
           </p>
         </section>
       </main>

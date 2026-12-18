@@ -1,6 +1,10 @@
-const MIRROR_URL = "http://127.0.0.1:8765/api/mirror";
+import { useFocus } from "../context/FocusContext";
+import { apiUrl } from "../config/env";
 
 export function CameraMirror({ compact = false }: { compact?: boolean }) {
+  const { runtimeMode, videoRef } = useFocus();
+  const serverMirror = apiUrl("/api/mirror");
+
   return (
     <div className={`mirror-card ${compact ? "mirror-compact" : ""}`}>
       <div className="mirror-head">
@@ -8,14 +12,26 @@ export function CameraMirror({ compact = false }: { compact?: boolean }) {
         <span className="mirror-badge">Webcam</span>
       </div>
       <div className="mirror-frame">
-        <img
-          src={MIRROR_URL}
-          alt="Your live camera feed"
-          className="mirror-img"
-          draggable={false}
-        />
+        {runtimeMode === "browser" ? (
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="mirror-img mirror-video"
+          />
+        ) : (
+          <img
+            src={serverMirror}
+            alt="Your live camera feed"
+            className="mirror-img"
+            draggable={false}
+          />
+        )}
       </div>
-      <p className="mirror-caption">Position your face in frame — preview matches detection.</p>
+      <p className="mirror-caption">
+        Position your face in frame — preview matches detection.
+      </p>
     </div>
   );
 }

@@ -85,14 +85,14 @@ def _hand_near_face(
     cheek_l = np.array([face_landmarks[234].x * frame_w, face_landmarks[234].y * frame_h])
     cheek_r = np.array([face_landmarks[454].x * frame_w, face_landmarks[454].y * frame_h])
     mouth = np.array([face_landmarks[13].x * frame_w, face_landmarks[13].y * frame_h])
+    limit = 0.22 * frame_w
 
     for hand in hand_landmarks_list:
-        wrist = hand[0]
-        index = hand[8]
-        for pt in (wrist, index):
+        for idx in (0, 8, 12):
+            pt = hand[idx]
             p = np.array([pt.x * frame_w, pt.y * frame_h])
             for anchor in (cheek_l, cheek_r, mouth):
-                if np.linalg.norm(p - anchor) < 0.18 * frame_w:
+                if np.linalg.norm(p - anchor) < limit:
                     return True
     return False
 
@@ -104,22 +104,23 @@ class DistractionDetector:
                 "Missing model files in server/models. See README for download URLs."
             )
 
+        conf = 0.4
         face_options = vision.FaceLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(FACE_MODEL)),
-            running_mode=vision.RunningMode.IMAGE,
+            running_mode=vision.RunningMode.VIDEO,
             num_faces=1,
-            min_face_detection_confidence=0.5,
-            min_face_presence_confidence=0.5,
-            min_tracking_confidence=0.5,
+            min_face_detection_confidence=conf,
+            min_face_presence_confidence=conf,
+            min_tracking_confidence=conf,
             output_face_blendshapes=False,
         )
         hand_options = vision.HandLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(HAND_MODEL)),
-            running_mode=vision.RunningMode.IMAGE,
+            running_mode=vision.RunningMode.VIDEO,
             num_hands=2,
-            min_hand_detection_confidence=0.5,
-            min_hand_presence_confidence=0.5,
-            min_tracking_confidence=0.5,
+            min_hand_detection_confidence=conf,
+            min_hand_presence_confidence=conf,
+            min_tracking_confidence=conf,
         )
         self._face = vision.FaceLandmarker.create_from_options(face_options)
         self._hands = vision.HandLandmarker.create_from_options(hand_options)
@@ -128,80 +129,51 @@ class DistractionDetector:
         self._eyes_closed_since: Optional[float] = None
         self._hand_near_since: Optional[float] = None
         self._grace_started_at: Optional[float] = None
+        self._no_face_since: Optional[float] = None
+
+        self._ema_ear: Optional[float] = None
+        self._ema_yaw: Optional[float] = None
+        self._ema_pitch: Optional[float] = None
+        self._last_hand_near: bool = False
+        self._frame_ms: int = 0
 
     def reset_timers(self) -> None:
         self._gaze_away_since = None
         self._eyes_closed_since = None
         self._hand_near_since = None
         self._grace_started_at = None
+        self._no_face_since = None
+        self._ema_ear = None
+        self._ema_yaw = None
+        self._ema_pitch = None
+        self._last_hand_near = False
 
     def close(self) -> None:
         self._face.close()
         self._hands.close()
 
-    def process_frame(self, frame_bgr: np.ndarray) -> DetectionSnapshot:
-        now = time.time()
-        h, w = frame_bgr.shape[:2]
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+    def _smooth(self, value: float, prev: Optional[float]) -> float:
+        if prev is None:
+            return value
+        a = settings.metric_ema_alpha
+        return float(a * value + (1.0 - a) * prev)
 
-        face_res = self._face.detect(mp_image)
-        hand_res = self._hands.detect(mp_image)
-
-        hands = hand_res.hand_landmarks if hand_res.hand_landmarks else None
-        face_lms = (
-            face_res.face_landmarks[0] if face_res.face_landmarks else None
-        )
-
-        hand_near = _hand_near_face(hands, face_lms, w, h)
-
-        if face_lms is None:
-            self.reset_timers()
-            return DetectionSnapshot(
-                kind=DistractionKind.NO_FACE,
-                alert_active=False,
-                grace_remaining_sec=None,
-                ear=None,
-                yaw=None,
-                pitch=None,
-                message="No face detected — position yourself in frame",
-            )
-
-        ear_l = _eye_aspect_ratio(face_lms, LEFT_EYE)
-        ear_r = _eye_aspect_ratio(face_lms, RIGHT_EYE)
-        ear = (ear_l + ear_r) / 2.0
-        yaw, pitch = _head_pose_ypr(face_lms, w, h)
-
-        eyes_closed = ear < settings.ear_threshold
-        gaze_away = (
-            abs(yaw) > settings.gaze_yaw_threshold
-            or abs(pitch) > settings.gaze_pitch_threshold
-        )
-
-        if eyes_closed:
-            self._eyes_closed_since = self._eyes_closed_since or now
-        else:
-            self._eyes_closed_since = None
-
-        if gaze_away and not hand_near:
-            self._gaze_away_since = self._gaze_away_since or now
-        else:
-            self._gaze_away_since = None
-
-        if hand_near:
-            self._hand_near_since = self._hand_near_since or now
-        else:
-            self._hand_near_since = None
-            self._grace_started_at = None
+    def _evaluate(
+        self,
+        now: float,
+        ear: Optional[float],
+        yaw: Optional[float],
+        pitch: Optional[float],
+        message_suffix: str = "",
+    ) -> DetectionSnapshot:
+        sleep_dur = (now - self._eyes_closed_since) if self._eyes_closed_since else 0
+        gaze_dur = (now - self._gaze_away_since) if self._gaze_away_since else 0
+        hand_dur = (now - self._hand_near_since) if self._hand_near_since else 0
 
         kind = DistractionKind.NONE
         alert = False
         grace_remaining: Optional[float] = None
-        message = "Focused"
-
-        sleep_dur = (now - self._eyes_closed_since) if self._eyes_closed_since else 0
-        gaze_dur = (now - self._gaze_away_since) if self._gaze_away_since else 0
-        hand_dur = (now - self._hand_near_since) if self._hand_near_since else 0
+        message = f"Focused{message_suffix}"
 
         if sleep_dur >= settings.eyes_closed_sec:
             kind = DistractionKind.SLEEPING
@@ -225,7 +197,6 @@ class DistractionDetector:
                 message = "Phone / hand distraction — put device down"
             else:
                 kind = DistractionKind.PHONE_GRACE
-                alert = False
                 message = f"Phone detected — alert in {remaining:.0f}s if still distracted"
 
         return DetectionSnapshot(
@@ -236,7 +207,87 @@ class DistractionDetector:
             yaw=yaw,
             pitch=pitch,
             message=message,
+            timestamp=now,
         )
+
+    def process_frame(self, frame_bgr: np.ndarray) -> DetectionSnapshot:
+        now = time.time()
+        h, w = frame_bgr.shape[:2]
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+        self._frame_ms = (self._frame_ms + 33) % 1_000_000_000
+        face_res = self._face.detect_for_video(mp_image, self._frame_ms)
+        hand_res = self._hands.detect_for_video(mp_image, self._frame_ms)
+
+        hands = hand_res.hand_landmarks if hand_res.hand_landmarks else None
+        face_lms = (
+            face_res.face_landmarks[0] if face_res.face_landmarks else None
+        )
+
+        if face_lms is None:
+            self._no_face_since = self._no_face_since or now
+            no_face_dur = now - self._no_face_since
+            if no_face_dur < settings.no_face_grace_sec:
+                return self._evaluate(
+                    now,
+                    self._ema_ear,
+                    self._ema_yaw,
+                    self._ema_pitch,
+                    message_suffix=" — hold still",
+                )
+            self.reset_timers()
+            return DetectionSnapshot(
+                kind=DistractionKind.NO_FACE,
+                alert_active=False,
+                grace_remaining_sec=None,
+                ear=None,
+                yaw=None,
+                pitch=None,
+                message="No face detected — position yourself in frame",
+                timestamp=now,
+            )
+
+        self._no_face_since = None
+
+        ear_l = _eye_aspect_ratio(face_lms, LEFT_EYE)
+        ear_r = _eye_aspect_ratio(face_lms, RIGHT_EYE)
+        raw_ear = (ear_l + ear_r) / 2.0
+        raw_yaw, raw_pitch = _head_pose_ypr(face_lms, w, h)
+
+        ear = self._smooth(raw_ear, self._ema_ear)
+        yaw = self._smooth(raw_yaw, self._ema_yaw)
+        pitch = self._smooth(raw_pitch, self._ema_pitch)
+        self._ema_ear = ear
+        self._ema_yaw = yaw
+        self._ema_pitch = pitch
+
+        hand_near = _hand_near_face(hands, face_lms, w, h)
+        self._last_hand_near = hand_near
+
+        eyes_closed = ear < settings.ear_threshold
+        gaze_away = (
+            abs(yaw) > settings.gaze_yaw_threshold
+            or abs(pitch) > settings.gaze_pitch_threshold
+        )
+
+        if eyes_closed:
+            self._eyes_closed_since = self._eyes_closed_since or now
+        else:
+            self._eyes_closed_since = None
+
+        if gaze_away and not hand_near:
+            self._gaze_away_since = self._gaze_away_since or now
+        else:
+            self._gaze_away_since = None
+
+        if hand_near:
+            self._hand_near_since = self._hand_near_since or now
+        else:
+            self._hand_near_since = None
+            self._grace_started_at = None
+
+        return self._evaluate(now, ear, yaw, pitch)
 
 
 class CameraStream:

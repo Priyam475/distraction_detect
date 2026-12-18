@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { wsUrl } from "../config/env";
+import { useFocusSafe } from "../context/FocusContext";
 import { playAlertBurst, startAlertSiren, stopAlertSiren } from "../utils/alertSound";
 
 /** Repeating alarm while alert is active; optional WebSocket on overlay-only routes. */
@@ -13,23 +15,34 @@ export function useAlertSiren(alertActive: boolean, wsOnly = false) {
     return () => stopAlertSiren();
   }, [alertActive, wsOnly]);
 
+  const focus = useFocusSafe();
+
   useEffect(() => {
     if (!wsOnly) return;
-    const WS_URL = "ws://127.0.0.1:8765/ws";
-    let ws: WebSocket | null = null;
-    let active = false;
+    if (focus?.runtimeMode === "resolving") return;
 
-    const onState = (alert: boolean) => {
-      if (alert && !active) startAlertSiren();
-      if (!alert && active) stopAlertSiren();
-      active = alert;
-    };
+    if (focus?.runtimeMode === "browser") {
+      const onState = (alert: boolean) => {
+        if (alert && !wasActive.current) startAlertSiren();
+        if (!alert && wasActive.current) stopAlertSiren();
+        wasActive.current = alert;
+      };
+      onState(focus.state.alert_active);
+      return () => stopAlertSiren();
+    }
+
+    let ws: WebSocket | null = null;
 
     const connect = () => {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(wsUrl("/ws"));
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data) as { type: string; data: { alert_active?: boolean } };
-        if (msg.type === "state" && msg.data) onState(!!msg.data.alert_active);
+        if (msg.type === "state" && msg.data) {
+          const alert = !!msg.data.alert_active;
+          if (alert && !wasActive.current) startAlertSiren();
+          if (!alert && wasActive.current) stopAlertSiren();
+          wasActive.current = alert;
+        }
       };
       ws.onclose = () => setTimeout(connect, 1500);
     };
@@ -39,7 +52,7 @@ export function useAlertSiren(alertActive: boolean, wsOnly = false) {
       ws?.close();
       stopAlertSiren();
     };
-  }, [wsOnly]);
+  }, [wsOnly, focus?.runtimeMode, focus?.state.alert_active]);
 
   return { playOnce: playAlertBurst };
 }
