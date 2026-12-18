@@ -3,6 +3,7 @@ import { AlertBanner } from "./components/AlertBanner";
 import { CameraMirror } from "./components/CameraMirror";
 import { FloatingMiniBar } from "./components/FloatingMiniBar";
 import { FocusChart } from "./components/FocusChart";
+import { FocusRules } from "./components/FocusRules";
 import { FocusStatStrip } from "./components/FocusDashboard";
 import { OverlayView } from "./components/OverlayView";
 import { StatusCard } from "./components/StatusCard";
@@ -40,37 +41,45 @@ export default function App() {
 
       <div className={`focus-shell ${floating ? "focus-shell--hidden" : ""}`}>
         <header className="focus-top">
-          <div className="brand">
+          <div className="brand brand-row">
             <BrandMark />
+            <p className="tagline-inline">
+              Study-safe · device-aware · stable alerts
+            </p>
           </div>
           <div className="focus-top-actions">
             <span className="top-pill">
               {connected ? "Guard active" : "Connecting…"}
-              {tabHidden ? " · background" : ""}
             </span>
             <button
               type="button"
               className="btn-ghost"
               onClick={() => setUserFloat(true)}
-              title="Collapse to floating bar"
             >
               Minimize
             </button>
           </div>
         </header>
 
-        {state.alert_active && <AlertBanner state={state} />}
-
         <FocusStatStrip stats={stats} state={state} timelineAlerts={timelineAlerts} />
 
-        <div className="focus-stage">
+        <div className="focus-alert-slot">
+          {state.alert_active && <AlertBanner state={state} />}
+        </div>
+
+        <div className="panel-status">
           <StatusCard
             state={state}
             connected={connected}
             runtimeMode={runtimeMode}
             compact
           />
-          {!floating && <CameraMirror />}
+          <FocusRules />
+        </div>
+
+        <div className="panel-mirror">{!floating && <CameraMirror />}</div>
+
+        <div className="panel-chart">
           <FocusChart history={history} fill />
         </div>
       </div>

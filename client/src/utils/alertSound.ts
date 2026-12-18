@@ -1,3 +1,5 @@
+import { focusSettings } from "../config/focusSettings";
+
 let ctx: AudioContext | null = null;
 let sirenTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -37,7 +39,7 @@ export function playAlertBurst(): void {
 export function startAlertSiren(): void {
   stopAlertSiren();
   playAlertBurst();
-  sirenTimer = setInterval(playAlertBurst, 1400);
+  sirenTimer = setInterval(playAlertBurst, focusSettings.siren_interval_ms);
 }
 
 export function stopAlertSiren(): void {

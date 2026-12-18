@@ -8,6 +8,7 @@ const kindLabels: Record<string, string> = {
   gaze_away: "Gaze away",
   no_face: "No face",
   reading: "Reading",
+  study: "Studying",
 };
 
 const kindClass: Record<string, string> = {
@@ -18,6 +19,7 @@ const kindClass: Record<string, string> = {
   gaze_away: "status-alert",
   no_face: "status-muted",
   reading: "status-ok",
+  study: "status-ok",
 };
 
 interface Props {
@@ -30,7 +32,11 @@ interface Props {
 export function StatusCard({ state, connected, runtimeMode, compact }: Props) {
   const cls = kindClass[state.kind] ?? "status-muted";
   return (
-    <div className={`status-card ${cls} ${compact ? "status-compact" : ""}`}>
+    <div
+      className={`status-card ${cls} ${compact ? "status-compact" : ""} ${
+        state.alert_active ? "alert-pulse" : ""
+      }`}
+    >
       <div className="status-header">
         <span className={`live-dot ${connected ? "on" : ""}`} />
         <span className="status-label">

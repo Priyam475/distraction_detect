@@ -76,7 +76,7 @@ export function useFocusStats(state: DetectionState, history: HistoryPoint[]) {
         let sleepAlerts = s.sleepAlerts;
         let lastDistractionLabel = s.lastDistractionLabel;
 
-        if (prevKind === "reading") readingSec += dt;
+        if (prevKind === "reading" || prevKind === "study") readingSec += dt;
         else if (DISTRACTED_KINDS.has(prevKind)) {
           distractedSec += dt;
           lastDistractionLabel = labelForKind(prevKind);
@@ -119,7 +119,7 @@ export function useFocusStats(state: DetectionState, history: HistoryPoint[]) {
 
       if (DISTRACTED_KINDS.has(kind) || kind === "phone_grace") {
         streak.current = 0;
-      } else if (kind === "none" || kind === "reading") {
+      } else if (kind === "none" || kind === "reading" || kind === "study") {
         streak.current += dt;
         longest.current = Math.max(longest.current, streak.current);
       }

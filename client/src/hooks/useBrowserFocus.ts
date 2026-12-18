@@ -33,6 +33,7 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const alertWasActive = useRef(false);
   const detectorRef = useRef<DistractionDetector | null>(null);
+  const historyRef = useRef<HistoryPoint[]>([]);
   const rafRef = useRef<number>(0);
   const bgIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const visHandlerRef = useRef<(() => void) | null>(null);
@@ -123,7 +124,7 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
       if (!cancelled) setConnected(true);
 
       let lastTs = -1;
-      let frameCounter = 0;
+      let lastHistoryTs = 0;
 
       const processOnce = () => {
         if (cancelled || !video.videoWidth) return;
@@ -146,15 +147,21 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
         );
 
         setState(snap);
-        setHistory((prev) => {
-          const next = [
-            ...prev,
-            { t: snap.timestamp, alert: snap.alert_active ? 1 : 0, kind: snap.kind },
-          ];
-          const trimmed = next.length > HISTORY_MAX ? next.slice(-HISTORY_MAX) : next;
-          publishFocusState(snap, trimmed);
-          return trimmed;
-        });
+        if (snap.timestamp - lastHistoryTs >= 0.45) {
+          lastHistoryTs = snap.timestamp;
+          setHistory((prev) => {
+            const next = [
+              ...prev,
+              { t: snap.timestamp, alert: snap.alert_active ? 1 : 0, kind: snap.kind },
+            ];
+            const trimmed = next.length > HISTORY_MAX ? next.slice(-HISTORY_MAX) : next;
+            historyRef.current = trimmed;
+            publishFocusState(snap, trimmed);
+            return trimmed;
+          });
+        } else {
+          publishFocusState(snap, historyRef.current);
+        }
       };
 
       const loopRaf = () => {
@@ -190,7 +197,6 @@ export function useBrowserFocus(videoRef: React.RefObject<HTMLVideoElement | nul
       if (document.hidden) startBg();
       else rafRef.current = requestAnimationFrame(loopRaf);
 
-      void frameCounter;
     };
 
     void run();

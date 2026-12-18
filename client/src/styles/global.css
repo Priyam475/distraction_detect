@@ -309,7 +309,10 @@ body {
 
 .status-card.status-alert {
   border-color: rgba(248, 113, 113, 0.55);
-  animation: card-pulse 2s ease-in-out infinite;
+}
+
+.status-card.status-alert.alert-pulse {
+  animation: card-pulse 2.2s ease-in-out infinite;
 }
 
 .status-card.status-muted {
@@ -443,7 +446,6 @@ body {
   background: linear-gradient(90deg, #7f1d1d, #991b1b);
   border: 1px solid #ef4444;
   border-radius: var(--radius);
-  animation: banner-flash 1s ease-in-out infinite;
 }
 
 .alert-banner strong {
@@ -487,13 +489,103 @@ body {
 }
 
 .focus-shell {
-  height: 100%;
+  box-sizing: border-box;
+  height: 100dvh;
+  width: 100%;
   max-width: 100%;
   margin: 0;
-  padding: 0.65rem 0.85rem 0.75rem;
+  padding: 10px 14px 12px;
   display: grid;
-  grid-template-rows: auto auto auto 1fr;
-  gap: 0.55rem;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1.22fr);
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "head head head"
+    "stats stats stats"
+    "alert alert alert"
+    "status mirror chart";
+}
+
+.focus-top {
+  grid-area: head;
+}
+
+.stat-strip {
+  grid-area: stats;
+}
+
+.focus-alert-slot {
+  grid-area: alert;
+  min-height: 0;
+}
+
+.focus-alert-slot:empty {
+  display: none;
+}
+
+.panel-status {
+  grid-area: status;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel-mirror {
+  grid-area: mirror;
+  min-height: 0;
+  display: flex;
+}
+
+.panel-chart {
+  grid-area: chart;
+  min-height: 0;
+  display: flex;
+}
+
+.brand-row {
+  flex-wrap: wrap;
+}
+
+.tagline-inline {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  width: 100%;
+}
+
+.rules-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.65rem 0.75rem;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rules-card h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+}
+
+.rules-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.rules-grid strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.rules-grid p {
+  margin: 0.1rem 0 0;
+  line-height: 1.25;
 }
 
 .focus-shell--hidden {
@@ -586,11 +678,12 @@ body {
   text-overflow: ellipsis;
 }
 
-.focus-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.15fr);
-  gap: 0.55rem;
+.panel-mirror .mirror-card,
+.panel-chart .chart-card,
+.panel-status .status-card {
+  flex: 1;
   min-height: 0;
+  width: 100%;
 }
 
 .mirror-dock {
@@ -748,11 +841,17 @@ body {
 }
 
 @media (max-width: 900px) {
+  .focus-shell {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto auto minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "head head"
+      "stats stats"
+      "alert alert"
+      "status mirror"
+      "chart chart";
+  }
   .stat-strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .focus-stage {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto 1fr;
   }
 }

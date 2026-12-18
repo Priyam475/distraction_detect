@@ -1,21 +1,26 @@
 /** Detection tunables — kept in sync with server/config.py defaults. */
 export const focusSettings = {
-  /** Seconds of sustained phone pose before grace countdown starts. */
-  phone_confirm_sec: 0.45,
-  /** Grace after phone confirmed — then FOCUS alert. */
-  grace_period_sec: 6,
-  /** Ignore gaze/phone alerts briefly after you put the phone down. */
-  post_phone_cooldown_sec: 2.5,
-  gaze_away_sec: 3.5,
-  eyes_closed_sec: 2,
-  no_face_grace_sec: 0.75,
-  ear_threshold: 0.2,
-  /** Side-to-side only; downward look is reading/phone, not “gaze away”. */
-  gaze_yaw_threshold: 26,
-  reading_pitch_min: 10,
-  reading_pitch_max: 42,
-  reading_yaw_max: 22,
-  metric_ema_alpha: 0.35,
+  phone_confirm_sec: 0.75,
+  grace_period_sec: 7,
+  post_phone_cooldown_sec: 3,
+  phone_release_sec: 0.85,
+  phone_votes_required: 3,
+  gaze_away_sec: 4.5,
+  eyes_closed_sec: 2.2,
+  no_face_grace_sec: 0.9,
+  ear_threshold: 0.19,
+  gaze_yaw_enter: 30,
+  gaze_yaw_exit: 23,
+  reading_pitch_min: 12,
+  reading_pitch_max: 40,
+  reading_yaw_max: 24,
+  study_yaw_max: 34,
+  study_pitch_min: -18,
+  study_pitch_max: 36,
+  alert_release_sec: 2,
+  kind_hold_sec: 0.8,
+  metric_ema_alpha: 0.22,
+  siren_interval_ms: 3200,
 } as const;
 
 export const MEDIAPIPE_WASM =

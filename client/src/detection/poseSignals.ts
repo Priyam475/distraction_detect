@@ -16,7 +16,7 @@ export function phoneUsePose(
   const faceCx = (px(cheekL) + px(cheekR)) / 2;
   const eyeY = (py(face[33]) + py(face[263])) / 2;
   const chinY = py(face[152]);
-  const earLimit = 0.21 * frameW;
+  const earLimit = 0.19 * frameW;
 
   const nearEar = (pt: Landmark) => {
     for (const anchor of [cheekL, cheekR, face[127], face[356]]) {
@@ -28,29 +28,34 @@ export function phoneUsePose(
   };
 
   for (const hand of hands) {
-    const points = [hand[0], hand[8], hand[5], hand[12], hand[4]];
-    if (points.some(nearEar)) return true;
+    if (nearEar(hand[0]) || nearEar(hand[8])) return true;
 
     const thumb = hand[4];
     const index = hand[8];
-    const pinch =
-      Math.hypot(px(thumb) - px(index), py(thumb) - py(index)) < 0.08 * frameW;
+    const pinchDist = Math.hypot(px(thumb) - px(index), py(thumb) - py(index));
+    const pinch = pinchDist < 0.075 * frameW;
     const pinchY = (py(thumb) + py(index)) / 2;
     const pinchX = (px(thumb) + px(index)) / 2;
-    const pinchFront =
-      pinchY > eyeY - 0.05 * frameH &&
-      pinchY < chinY + 0.14 * frameH &&
-      Math.abs(pinchX - faceCx) < 0.34 * frameW;
-    if (pinch && pinchFront) return true;
+    const deviceBand =
+      pinchY > eyeY - 0.04 * frameH &&
+      pinchY < chinY + 0.12 * frameH &&
+      Math.abs(pinchX - faceCx) < 0.32 * frameW;
 
-    for (const pt of points) {
-      const x = px(pt);
-      const y = py(pt);
-      const inFrontBand =
-        y > eyeY - 0.08 * frameH && y < chinY + 0.14 * frameH;
-      const centered = Math.abs(x - faceCx) < 0.34 * frameW;
-      if (inFrontBand && centered) return true;
+    if (pinch && deviceBand) return true;
+
+    let frontHits = 0;
+    for (const idx of [0, 8, 5]) {
+      const x = px(hand[idx]);
+      const y = py(hand[idx]);
+      if (
+        y > eyeY - 0.05 * frameH &&
+        y < chinY + 0.11 * frameH &&
+        Math.abs(x - faceCx) < 0.3 * frameW
+      ) {
+        frontHits += 1;
+      }
     }
+    if (frontHits >= 2) return true;
   }
   return false;
 }
@@ -59,17 +64,28 @@ export function readingPosture(
   yaw: number,
   pitch: number,
   phoneActive: boolean,
-  hands: Landmark[][] | undefined,
-  face: Landmark[] | undefined,
-  frameW: number,
-  frameH: number,
   pitchMin: number,
   pitchMax: number,
   yawMax: number
 ): boolean {
   if (phoneActive) return false;
   if (pitch < pitchMin || pitch > pitchMax) return false;
+  return Math.abs(yaw) <= yawMax;
+}
+
+export function studyWorkPosture(
+  yaw: number,
+  pitch: number,
+  ear: number,
+  phoneActive: boolean,
+  earMin: number,
+  yawMax: number,
+  pitchMin: number,
+  pitchMax: number
+): boolean {
+  if (phoneActive) return false;
+  if (ear < earMin) return false;
   if (Math.abs(yaw) > yawMax) return false;
-  if (face && hands?.length && phoneUsePose(hands, face, frameW, frameH)) return false;
+  if (pitch < pitchMin || pitch > pitchMax) return false;
   return true;
 }

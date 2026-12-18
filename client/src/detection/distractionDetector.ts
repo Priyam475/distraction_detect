@@ -1,6 +1,6 @@
 import type { DetectionState, DistractionKind } from "../types";
 import { focusSettings } from "../config/focusSettings";
-import { phoneUsePose, readingPosture } from "./poseSignals";
+import { phoneUsePose, readingPosture, studyWorkPosture } from "./poseSignals";
 import type { Landmark } from "./types";
 
 const LEFT_EYE = [33, 160, 158, 133, 153, 144] as const;
@@ -28,7 +28,6 @@ function headPoseYpr(
       landmarks[i].y * frameH,
       landmarks[i].z * frameW,
     ] as const;
-  const nose = pt(1);
   const chin = pt(152);
   const leftEye = pt(33);
   const rightEye = pt(263);
@@ -53,9 +52,16 @@ export class DistractionDetector {
   private gazeAwaySince: number | null = null;
   private eyesClosedSince: number | null = null;
   private phoneSince: number | null = null;
+  private phoneReleaseSince: number | null = null;
   private graceStartedAt: number | null = null;
   private noFaceSince: number | null = null;
   private phoneCooldownUntil: number | null = null;
+
+  private gazeLatched = false;
+  private alertLatched = false;
+  private alertClearSince: number | null = null;
+  private stableKind: DistractionKind = "none";
+  private stableKindSince = 0;
 
   private emaEar: number | null = null;
   private emaYaw: number | null = null;
@@ -67,19 +73,52 @@ export class DistractionDetector {
     this.gazeAwaySince = null;
     this.eyesClosedSince = null;
     this.phoneSince = null;
+    this.phoneReleaseSince = null;
     this.graceStartedAt = null;
     this.noFaceSince = null;
     this.phoneCooldownUntil = null;
+    this.gazeLatched = false;
+    this.alertLatched = false;
+    this.alertClearSince = null;
+    this.stableKind = "none";
     this.emaEar = null;
     this.emaYaw = null;
     this.emaPitch = null;
     this.lastPhone = false;
+    this.phoneVotes = 0;
   }
 
   private smooth(value: number, prev: number | null): number {
     const a = focusSettings.metric_ema_alpha;
     if (prev === null) return value;
     return a * value + (1 - a) * prev;
+  }
+
+  private setStableKind(kind: DistractionKind, now: number, force = false): DistractionKind {
+    if (force || kind === this.stableKind) {
+      this.stableKind = kind;
+      this.stableKindSince = now;
+      return kind;
+    }
+    if (now - this.stableKindSince >= focusSettings.kind_hold_sec) {
+      this.stableKind = kind;
+      this.stableKindSince = now;
+    }
+    return this.stableKind;
+  }
+
+  private applyAlertLatch(rawAlert: boolean, now: number): boolean {
+    if (rawAlert) {
+      this.alertLatched = true;
+      this.alertClearSince = null;
+    } else if (this.alertLatched) {
+      this.alertClearSince = this.alertClearSince ?? now;
+      if (now - this.alertClearSince >= focusSettings.alert_release_sec) {
+        this.alertLatched = false;
+        this.alertClearSince = null;
+      }
+    }
+    return this.alertLatched;
   }
 
   processFrame(
@@ -92,27 +131,26 @@ export class DistractionDetector {
 
     if (!face?.length) {
       this.noFaceSince = this.noFaceSince ?? now;
-      const noFaceDur = now - this.noFaceSince;
-      if (noFaceDur < focusSettings.no_face_grace_sec) {
+      if (now - this.noFaceSince < focusSettings.no_face_grace_sec) {
         return this.evaluateFromTimers(now, {
           ear: this.emaEar,
           yaw: this.emaYaw,
           pitch: this.emaPitch,
-          reading: false,
-          messageSuffix: " — hold still",
+          mode: "hold",
         });
       }
       this.resetTimers();
-      return this.snapshot(
-        "no_face",
-        false,
-        null,
-        null,
-        null,
-        null,
-        "No face detected — position yourself in frame",
-        now
-      );
+      this.stableKind = "no_face";
+      return {
+        kind: "no_face",
+        alert_active: false,
+        grace_remaining_sec: null,
+        ear: null,
+        yaw: null,
+        pitch: null,
+        message: "No face in frame",
+        timestamp: now,
+      };
     }
 
     this.noFaceSince = null;
@@ -128,43 +166,52 @@ export class DistractionDetector {
     this.emaPitch = pitch;
 
     const phoneRaw = phoneUsePose(hands, face, frameW, frameH);
-    if (phoneRaw) this.phoneVotes = Math.min(4, this.phoneVotes + 1);
-    else this.phoneVotes = Math.max(0, this.phoneVotes - 2);
-    const phoneActive = this.phoneVotes >= 2;
+    if (phoneRaw) this.phoneVotes = Math.min(6, this.phoneVotes + 1);
+    else this.phoneVotes = Math.max(0, this.phoneVotes - 1);
+
+    const phoneActive = this.phoneVotes >= focusSettings.phone_votes_required;
+
+    if (this.lastPhone && !phoneActive) {
+      this.phoneCooldownUntil = now + focusSettings.post_phone_cooldown_sec;
+      this.gazeAwaySince = null;
+      this.gazeLatched = false;
+    }
+    this.lastPhone = phoneActive;
+
     const reading = readingPosture(
       yaw,
       pitch,
       phoneActive,
-      hands,
-      face,
-      frameW,
-      frameH,
       focusSettings.reading_pitch_min,
       focusSettings.reading_pitch_max,
       focusSettings.reading_yaw_max
     );
+    const studying =
+      !reading &&
+      studyWorkPosture(
+        yaw,
+        pitch,
+        ear,
+        phoneActive,
+        focusSettings.ear_threshold,
+        focusSettings.study_yaw_max,
+        focusSettings.study_pitch_min,
+        focusSettings.study_pitch_max
+      );
 
-    if (this.lastPhone && !phoneActive) {
-      this.phoneCooldownUntil = now + focusSettings.post_phone_cooldown_sec;
-      this.phoneSince = null;
-      this.graceStartedAt = null;
-      this.gazeAwaySince = null;
+    const suppressSideGaze = reading || studying || phoneActive;
+
+    if (!suppressSideGaze && Math.abs(yaw) > focusSettings.gaze_yaw_enter) {
+      this.gazeLatched = true;
+    } else if (this.gazeLatched && Math.abs(yaw) < focusSettings.gaze_yaw_exit) {
+      this.gazeLatched = false;
     }
-    this.lastPhone = phoneActive;
 
     const eyesClosed = ear < focusSettings.ear_threshold;
-    const gazeAway =
-      !reading &&
-      !phoneActive &&
-      Math.abs(yaw) > focusSettings.gaze_yaw_threshold;
+    if (eyesClosed) this.eyesClosedSince = this.eyesClosedSince ?? now;
+    else this.eyesClosedSince = null;
 
-    if (eyesClosed) {
-      this.eyesClosedSince = this.eyesClosedSince ?? now;
-    } else {
-      this.eyesClosedSince = null;
-    }
-
-    if (gazeAway) {
+    if (this.gazeLatched && !suppressSideGaze) {
       this.gazeAwaySince = this.gazeAwaySince ?? now;
     } else {
       this.gazeAwaySince = null;
@@ -172,18 +219,22 @@ export class DistractionDetector {
 
     if (phoneActive) {
       this.phoneSince = this.phoneSince ?? now;
+      this.phoneReleaseSince = null;
       this.phoneCooldownUntil = null;
-    } else if (!this.phoneCooldownUntil || now >= this.phoneCooldownUntil) {
-      this.phoneSince = null;
-      this.graceStartedAt = null;
+    } else if (this.phoneSince) {
+      this.phoneReleaseSince = this.phoneReleaseSince ?? now;
+      if (now - this.phoneReleaseSince >= focusSettings.phone_release_sec) {
+        this.phoneSince = null;
+        this.graceStartedAt = null;
+        this.phoneReleaseSince = null;
+      }
     }
 
     return this.evaluateFromTimers(now, {
       ear,
       yaw,
       pitch,
-      reading,
-      messageSuffix: "",
+      mode: reading ? "reading" : studying ? "study" : "work",
     });
   }
 
@@ -193,8 +244,7 @@ export class DistractionDetector {
       ear: number | null;
       yaw: number | null;
       pitch: number | null;
-      reading: boolean;
-      messageSuffix: string;
+      mode: "reading" | "study" | "work" | "hold";
     }
   ): DetectionState {
     const inCooldown =
@@ -204,95 +254,63 @@ export class DistractionDetector {
     const gazeDur = this.gazeAwaySince ? now - this.gazeAwaySince : 0;
     const phoneDur = this.phoneSince ? now - this.phoneSince : 0;
 
-    let kind: DistractionKind = "none";
-    let alert = false;
+    let rawKind: DistractionKind = "none";
+    let rawAlert = false;
     let graceRemaining: number | null = null;
-    let message = `Focused${metrics.messageSuffix}`;
+    let message = "Focused on work";
 
-    if (metrics.reading && !inCooldown && sleepDur < focusSettings.eyes_closed_sec) {
-      return this.snapshot(
-        "reading",
-        false,
-        null,
-        metrics.ear,
-        metrics.yaw,
-        metrics.pitch,
-        "Reading — alerts paused for book / notes",
-        now
-      );
-    }
-
-    if (inCooldown) {
-      return this.snapshot(
-        "none",
-        false,
-        null,
-        metrics.ear,
-        metrics.yaw,
-        metrics.pitch,
-        "Phone set down — settling (no false alarm)",
-        now
-      );
-    }
-
-    if (sleepDur >= focusSettings.eyes_closed_sec) {
-      kind = "sleeping";
-      alert = true;
-      message = "Eyes closed — stay awake";
+    if (metrics.mode === "hold") {
+      message = "Hold position…";
+    } else if (inCooldown) {
+      message = "Device away — stabilizing";
+    } else if (metrics.mode === "reading") {
+      rawKind = "reading";
+      message = "Reading — not a distraction";
+    } else if (metrics.mode === "study" && sleepDur < focusSettings.eyes_closed_sec) {
+      rawKind = "study";
+      message = "Studying — monitoring paused";
+    } else if (sleepDur >= focusSettings.eyes_closed_sec) {
+      rawKind = "sleeping";
+      rawAlert = true;
+      message = "Eyes closed";
       this.graceStartedAt = null;
     } else if (gazeDur >= focusSettings.gaze_away_sec) {
-      kind = "gaze_away";
-      alert = true;
-      message = "Looking away — return focus to screen";
+      rawKind = "gaze_away";
+      rawAlert = true;
+      message = "Head turned away from desk";
       this.graceStartedAt = null;
     } else if (phoneDur >= focusSettings.phone_confirm_sec) {
-      if (this.graceStartedAt === null) {
-        this.graceStartedAt = now;
-      }
+      if (this.graceStartedAt === null) this.graceStartedAt = now;
       const elapsedGrace = now - this.graceStartedAt;
       const remaining = Math.max(0, focusSettings.grace_period_sec - elapsedGrace);
       graceRemaining = remaining;
       if (elapsedGrace >= focusSettings.grace_period_sec) {
-        kind = "phone";
-        alert = true;
-        message = "Phone use — put device down and refocus";
+        rawKind = "phone";
+        rawAlert = true;
+        message = "Phone / device detected";
       } else {
-        kind = "phone_grace";
-        message = `Phone detected — FOCUS in ${Math.ceil(remaining)}s if still on device`;
+        rawKind = "phone_grace";
+        message = `Device in hand — alert in ${Math.ceil(remaining)}s`;
       }
+    } else if (metrics.mode === "study") {
+      rawKind = "study";
+      message = "Studying — monitoring paused";
     }
 
-    return this.snapshot(
-      kind,
-      alert,
-      graceRemaining,
-      metrics.ear,
-      metrics.yaw,
-      metrics.pitch,
-      message,
-      now
-    );
-  }
+    const nextKind =
+      inCooldown && rawKind === "none" ? this.stableKind : rawKind;
+    const kind = this.setStableKind(nextKind, now, rawAlert);
+    const alert = this.applyAlertLatch(rawAlert, now);
 
-  private snapshot(
-    kind: DistractionKind,
-    alert_active: boolean,
-    grace_remaining_sec: number | null,
-    ear: number | null,
-    yaw: number | null,
-    pitch: number | null,
-    message: string,
-    timestamp: number
-  ): DetectionState {
     return {
-      kind,
-      alert_active,
-      grace_remaining_sec,
-      ear,
-      yaw,
-      pitch,
+      kind: alert && kind === "none" ? "phone" : kind,
+      alert_active: alert,
+      grace_remaining_sec: graceRemaining,
+      ear: metrics.ear,
+      yaw: metrics.yaw,
+      pitch: metrics.pitch,
       message,
-      timestamp,
+      timestamp: now,
     };
   }
 }
